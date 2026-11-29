@@ -1,10 +1,15 @@
 name: Sync Media
 
 # GitHub runs short-interval crons far less often than asked (the old
-# */15 schedule fired about 4 times a day), so each run syncs every 15
-# minutes for ~5.5 hours and the hourly cron only has to fire now and then:
-# a launch that arrives mid-loop waits in the concurrency group and takes
-# over when the loop ends. A manual dispatch syncs once.
+# */15 schedule fired about 4 times a day), so each run keeps syncing for
+# ~5.5 hours and the hourly cron only has to fire now and then: a launch that
+# arrives mid-loop waits in the concurrency group and takes over when the loop
+# ends. A manual dispatch syncs once.
+#
+# Neon Free budgets 100 compute-hours a month and every sync keeps the
+# database awake for at least 5 minutes, so the loop syncs once an hour
+# (a 15-minute loop alone cost ~43 CU-hours/month) and skips 08:00–13:59 UTC
+# (overnight in the US), when news barely moves and nobody is reading.
 on:
   schedule:
     - cron: '7 * * * *'
@@ -45,13 +50,16 @@ jobs:
           fi
           end=$((SECONDS + 330 * 60))
           ok=0; failed=0
+          quiet() { h=$(date -u +%H); [ "$h" -ge 8 ] && [ "$h" -lt 14 ]; }
           while [ $SECONDS -lt $end ]; do
-            if npm run sync-media; then ok=$((ok + 1)); else failed=$((failed + 1)); fi
-            [ $((SECONDS + 15 * 60)) -lt $end ] || break
-            sleep 900
+            if quiet; then
+              echo "$(date -u +%H:%M) UTC: overnight, skipping"
+            elif npm run sync-media; then ok=$((ok + 1)); else failed=$((failed + 1)); fi
+            [ $((SECONDS + 60 * 60)) -lt $end ] || break
+            sleep 3600
           done
           echo "synced $ok time(s), $failed failed"
-          [ $ok -gt 0 ]
+          [ $failed -eq 0 ] || [ $ok -gt 0 ]
         env:
           DRY_RUN_FLAG: ${{ inputs.dry_run == 'true' && '--dry-run' || '' }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
