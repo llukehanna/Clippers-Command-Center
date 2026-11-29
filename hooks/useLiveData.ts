@@ -3,7 +3,10 @@
 import * as React from 'react'
 import useSWR from 'swr'
 import { livePollInterval } from '@/src/lib/live-utils'
-import type { LivePayload } from '@/src/lib/ui/types'
+import { liveWindowOpen } from '@/src/lib/live-window'
+import { clientDataUrl } from '@/src/lib/ui/client-data'
+import type { HomePayload, LivePayload } from '@/src/lib/ui/types'
+import { useNow } from '@/hooks/useNow'
 
 /** Shape returned by the /api/live endpoint */
 export type LiveDashboardPayload = LivePayload
@@ -45,6 +48,39 @@ export interface UseLiveDataOptions {
    *   is actually watching live — opts into this.
    */
   follow?: 'cadence' | 'chip'
+  /**
+   * What to do when the prebuilt schedule says no Clippers game is near
+   * (src/lib/live-window.ts): 'skip' (default) never requests /api/live — the
+   * TopBar and tab bar chip, on every page; 'once' requests it once and then
+   * stops polling — the /live page, which renders from that first payload.
+   * Each /api/live render queries the database, and every query wakes Neon
+   * for at least 5 minutes of billed compute.
+   */
+  whenNoGameNear?: 'skip' | 'once'
+}
+
+// The prebuilt schedule: a static asset in production (no Worker, no DB).
+const fetchHome = (path: string): Promise<HomePayload> =>
+  fetch(clientDataUrl(path), { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) }).then((res) => {
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    return res.json() as Promise<HomePayload>
+  })
+
+/**
+ * Whether a game could be live now: true or false from the prebuilt schedule,
+ * null until the schedule (and the clock, after mount) are known. If the
+ * schedule can't load, assume a game is near and poll as before.
+ */
+function useGameNear(): boolean | null {
+  const { data: home, error } = useSWR<HomePayload>('/api/home', fetchHome, {
+    revalidateOnFocus: false,
+    revalidateIfStale: false,
+    dedupingInterval: 60 * 60_000,
+  })
+  const now = useNow(60_000)
+  if (error) return true
+  if (!home || !now) return null
+  return liveWindowOpen([home.next_game, ...(home.upcoming_schedule ?? [])], now.getTime())
 }
 
 /**
@@ -57,13 +93,22 @@ export interface UseLiveDataOptions {
  */
 export function useLiveData(options: UseLiveDataOptions = {}) {
   const follow = options.follow ?? 'chip'
+  const whenNoGameNear = options.whenNoGameNear ?? 'skip'
+  const near = useGameNear()
+  // No game near: no polling (the window reopens on its own; useGameNear
+  // re-renders every minute). A payload that shows a game still polls.
+  const quiet = near === false
   // Stable identity: SWR's polling effect depends on `refreshInterval` and
   // clears/re-arms its timer whenever it changes, so an inline arrow would
   // reset the countdown on every render (and /live re-renders every 5 s).
-  const refreshInterval = React.useCallback((d?: LivePayload) => livePollInterval(d, follow), [follow])
-  return useSWR<LivePayload>('/api/live', fetcher, {
+  const refreshInterval = React.useCallback(
+    (d?: LivePayload) => (quiet && (!d || d.state === 'NO_ACTIVE_GAME') ? 0 : livePollInterval(d, follow)),
+    [follow, quiet]
+  )
+  const skip = whenNoGameNear === 'skip' && near !== true
+  return useSWR<LivePayload>(skip ? null : '/api/live', fetcher, {
     refreshInterval,
-    revalidateOnFocus: true,
+    revalidateOnFocus: !quiet,
     dedupingInterval: 2_000,
   })
 }

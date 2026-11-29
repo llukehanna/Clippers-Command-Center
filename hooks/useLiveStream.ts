@@ -152,7 +152,7 @@ export function useLiveStream(): LiveStream {
   // polled payload to compute, so it's carried over from the previous render
   // (React's "store information from previous renders" pattern).
   const [followChip, setFollowChip] = React.useState(false)
-  const { data: base, error, mutate } = useLiveData({ follow: followChip ? 'chip' : 'cadence' })
+  const { data: base, error, mutate } = useLiveData({ follow: followChip ? 'chip' : 'cadence', whenNoGameNear: 'once' })
   const gameId = streamGameId(base)
   const visible = useVisibleWithGrace(HIDDEN_CLOSE_MS)
   const pushDoc = pushed && pushed.gameId === gameId ? pushed.doc : null
