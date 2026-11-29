@@ -35,6 +35,7 @@ import { appendFileSync } from 'node:fs';
 
 import { sql } from './lib/db.js';
 import { findLiveCandidates, type LiveCandidate } from './lib/live-cycle.js';
+import { espnRulesOutGame, fetchJsonStrict } from './lib/espn-gate.js';
 import { createPoller } from './lib/live-poller.js';
 import { nbaPollerDeps } from './lib/live-deps.js';
 import type { Publisher } from './lib/live-publish.js';
@@ -137,6 +138,12 @@ async function runPregame(candidate: LiveCandidate, tip: Date | null): Promise<n
 }
 
 async function main(): Promise<void> {
+  // Most hourly launches have no game near; ask ESPN first so they never wake
+  // the database (Neon bills each wake-up for 5+ minutes). Any doubt → DB check.
+  if (process.env.GAME_NIGHT_SKIP_ESPN_GATE !== '1' && (await espnRulesOutGame(Date.now(), LEAD_MINUTES, fetchJsonStrict))) {
+    console.log('[game-night] ESPN shows no Clippers game in the window. Nothing to do (database not touched).');
+    return;
+  }
   const [candidate] = await findLiveCandidates(sql, LEAD_MINUTES);
   if (!candidate) {
     console.log('[game-night] No Clippers game in the window. Nothing to do.');
