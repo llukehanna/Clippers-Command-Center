@@ -1,8 +1,16 @@
 // scripts/game-night.ts
 // Game-night live runner, launched hourly by .github/workflows/game-night.yml.
 //
+// 0. Runs form a chain (scripts/lib/runner-chain.ts): GitHub runs only ~2–3
+//    of the 15 hourly launches a day, so every run ends by dispatching its
+//    successor (workflow_dispatch, which GitHub doesn't drop) — after the
+//    game, or near its time limit while idle — and some run is always
+//    waiting. The hourly cron only restarts a broken chain.
 // 1. Looks for a Clippers game that isn't final and tips within the next
-//    LEAD_MINUTES (or tipped in the last 4 hours). None → exits in seconds.
+//    LEAD_MINUTES (or tipped in the last 4 hours), asking ESPN first so idle
+//    checks never wake the database. None → re-checks hourly until near the
+//    time limit, then hands off. A run that wouldn't have a whole game's time
+//    left at tip hands off 40 min before tip instead of mid-game.
 //    Pregame insights are written at start (not for preseason games, nor after
 //    tip) and again at tip − 75 min.
 //    The lead is long because GitHub drops scheduled runs at busy times —
@@ -36,6 +44,7 @@ import { appendFileSync } from 'node:fs';
 import { sql } from './lib/db.js';
 import { findLiveCandidates, type LiveCandidate } from './lib/live-cycle.js';
 import { espnRulesOutGame, fetchJsonStrict } from './lib/espn-gate.js';
+import { idleSleepMs, preTipHandoffAt } from './lib/runner-chain.js';
 import { createPoller } from './lib/live-poller.js';
 import { nbaPollerDeps } from './lib/live-deps.js';
 import type { Publisher } from './lib/live-publish.js';
@@ -137,22 +146,49 @@ async function runPregame(candidate: LiveCandidate, tip: Date | null): Promise<n
   return Date.now();
 }
 
-async function main(): Promise<void> {
-  // Most hourly launches have no game near; ask ESPN first so they never wake
-  // the database (Neon bills each wake-up for 5+ minutes). Any doubt → DB check.
+/** The game to run, if one is in the window. ESPN first, so a launch with no game near never wakes the database. */
+async function findGame(): Promise<LiveCandidate | null> {
   if (process.env.GAME_NIGHT_SKIP_ESPN_GATE !== '1' && (await espnRulesOutGame(Date.now(), LEAD_MINUTES, fetchJsonStrict))) {
-    console.log('[game-night] ESPN shows no Clippers game in the window. Nothing to do (database not touched).');
-    return;
+    return null;
   }
   const [candidate] = await findLiveCandidates(sql, LEAD_MINUTES);
-  if (!candidate) {
-    console.log('[game-night] No Clippers game in the window. Nothing to do.');
-    return;
+  return candidate ?? null;
+}
+
+/** Sleeps `ms`, checking for new runner code on main; true when this run handed off. */
+async function sleepWatchingMain(ms: number): Promise<boolean> {
+  for (let end = Date.now() + ms, left = ms; left > 0; left = end - Date.now()) {
+    await sleep(Math.min(left, CODE_CHECK_MS));
+    if (await handOffIfMainMoved()) return true;
+  }
+  return false;
+}
+
+async function main(): Promise<void> {
+  // Wait here until a game enters the window, re-checking hourly; near the
+  // time limit, hand off to a successor so some run is always waiting
+  // (scripts/lib/runner-chain.ts — GitHub drops most scheduled launches).
+  let candidate = await findGame();
+  while (!candidate) {
+    const ms = idleSleepMs(startedAt, MAX_RUNTIME_MS, Date.now());
+    if (ms === null) {
+      console.log('[game-night] No Clippers game near; handing the watch to a successor run.');
+      requestSuccessor();
+      return;
+    }
+    console.log(`[game-night] No Clippers game in the window; checking again in ${Math.round(ms / 60_000)} min.`);
+    if (await sleepWatchingMain(ms)) return;
+    candidate = await findGame();
   }
   const tip = candidate.start_time_utc ? new Date(candidate.start_time_utc) : null;
   console.log(
     `[game-night] Game ${candidate.nba_game_id} (row ${candidate.game_id}), tip ${tip?.toISOString() ?? 'unknown'}`
   );
+  // A run that would run out of time during the game hands off before tip.
+  const handOffAt = tip ? preTipHandoffAt(startedAt, MAX_RUNTIME_MS, tip.getTime()) : null;
+  if (handOffAt !== null) {
+    console.log(`[game-night] Not enough time left for the whole game; a successor takes over at ${new Date(handOffAt).toISOString()}.`);
+  }
   let lastPregameAt = await runPregame(candidate, tip);
 
   if (tip) {
@@ -160,7 +196,12 @@ async function main(): Promise<void> {
     if (wait > 0) {
       console.log(`[game-night] Sleeping ${Math.round(wait / 60_000)} min until 10 min before tip.`);
       for (let left = wait; left > 0; left = tip.getTime() - PRE_TIP_MS - Date.now()) {
-        await sleep(Math.min(left, CODE_CHECK_MS));
+        if (handOffAt !== null && Date.now() >= handOffAt) {
+          console.log('[game-night] Handing the game to a successor run before tip, so it starts with a full time budget.');
+          requestSuccessor();
+          return;
+        }
+        await sleep(Math.min(left, CODE_CHECK_MS, handOffAt !== null ? Math.max(handOffAt - Date.now(), 1_000) : Infinity));
         if (await handOffIfMainMoved()) return;
         if (pregameRefreshDue(Date.now(), tip.getTime(), lastPregameAt)) lastPregameAt = await runPregame(candidate, tip);
       }
@@ -217,6 +258,7 @@ async function pollLoop(candidate: LiveCandidate, tip: Date | null): Promise<voi
       if (pastTip && Date.now() - notListedSince > NOT_LISTED_GIVE_UP_MS) {
         console.warn('[game-night] Game not on the scoreboard for 30 min after tip. Stopping.');
         await flushHub(deps.hub);
+        requestSuccessor(); // keep the chain going
         return;
       }
     } else if (r.status === 'ok') {
@@ -295,6 +337,8 @@ async function pollLoop(candidate: LiveCandidate, tip: Date | null): Promise<voi
           else console.log(`[game-night] ${title} insights: ${r.message}`);
         }
       }
+      // Keep the chain going: a successor waits for the next game.
+      requestSuccessor();
       return;
     }
 
