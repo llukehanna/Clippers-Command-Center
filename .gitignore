@@ -48,19 +48,11 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-# local tooling / vendored assets (kept on disk, not published)
-/.claude/
-/get-shit-done-1.22.4/
+# local vendored assets (kept on disk, not published)
 /full logo packs/
-
-# local screenshot scratch
-.playwright-mcp/
 
 # local data (Kaggle history dump, import reports)
 /data/
-
-# brainstorm mockups (superpowers visual companion)
-.superpowers/
 
 # prebuild measurement output
 /.prebuild/

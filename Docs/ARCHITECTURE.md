@@ -275,7 +275,7 @@ MVP operational requirement:
 # 10) Security and Secrets
 
 - Use `.env` (never commit) and `.env.example` (commit)
-- Denylist sensitive file reads for Claude/GSD (e.g., `.env`, keys)
+- Denylist sensitive file reads for dev tooling (e.g., `.env`, keys)
 - Never store API keys in DB
 - If storing raw payloads, ensure they do not contain secrets (they should not)
 

@@ -13,9 +13,8 @@ const eslintConfig = defineConfig([
     "build/**",
     "next-env.d.ts",
     // Vendored / non-app directories:
-    "get-shit-done-1.22.4/**",
-    ".claude/**",
-    ".planning/**",
+    ".*/**",
+    "*-[0-9]*.[0-9]*.[0-9]*/**",
     "ui-prototype/**",
     "full logo packs/**",
     "design-system/**",

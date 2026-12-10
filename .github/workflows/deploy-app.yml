@@ -23,7 +23,7 @@ name: Deploy app
 on:
   push:
     branches: [main]
-    paths-ignore: ['workers/live-hub/**', 'docs/**', 'Docs/**', '.planning/**', '**/*.md']
+    paths-ignore: ['workers/live-hub/**', 'docs/**', 'Docs/**', '**/*.md']
   schedule:
     - cron: '30 11 * * *'   # daily safety net at 11:30 UTC
   workflow_dispatch:
