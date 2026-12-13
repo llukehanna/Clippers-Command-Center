@@ -100,8 +100,12 @@ describe('author feeds', () => {
   it('maps relevant original posts with the configured author and no likes floor', () => {
     expect(authorFeedToItems({ feed: [entry()] }, law, yes)[0]).toMatchObject({
       kind: 'bluesky', source: 'Bluesky', author: 'Law Murray', engagement: 3, priority: 1,
-      url: 'https://bsky.app/profile/lawmurraythenu.bsky.social/post/3abc', dedupKey: 'bsky:at://did:plc:paf4vetn26bu7uggsie3vyrc/app.bsky.feed.post/3abc',
+      url: `https://bsky.app/profile/${law.did}/post/3abc`, dedupKey: 'bsky:at://did:plc:paf4vetn26bu7uggsie3vyrc/app.bsky.feed.post/3abc',
     });
+  });
+  it('builds author-feed URLs from the pinned DID even when the response handle differs', () => {
+    const e = entry({ author: { did: law.did, handle: 'renamed.example.com' } });
+    expect(authorFeedToItems({ feed: [e] }, law, yes)[0].url).toBe(`https://bsky.app/profile/${law.did}/post/3abc`);
   });
   it('drops reposts, posts by another DID (renamed or squatted handle), irrelevant posts and junk', () => {
     expect(authorFeedToItems({ feed: [entry({}, { reason: { $type: 'app.bsky.feed.defs#reasonRepost' } })] }, law, yes)).toEqual([]);

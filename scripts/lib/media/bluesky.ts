@@ -31,11 +31,11 @@ interface BskyPost {
   likeCount?: number; repostCount?: number; replyCount?: number;
 }
 
-function postToItem(p: BskyPost, authorName: string, text: string, created: Date): MediaItemInput {
+function postToItem(p: BskyPost, authorName: string, text: string, created: Date, profile: string = p.author.handle): MediaItemInput {
   const rkey = p.uri.split('/').pop();
   return {
     kind: 'bluesky', source: 'Bluesky',
-    url: `https://bsky.app/profile/${p.author.handle}/post/${rkey}`,
+    url: `https://bsky.app/profile/${profile}/post/${rkey}`,
     dedupKey: `bsky:${p.uri}`,
     title: text.length > 300 ? `${text.slice(0, 297)}…` : text,
     author: authorName,
@@ -93,7 +93,7 @@ export function authorFeedToItems(resp: unknown, author: BlueskyAuthor, isReleva
     const text = (p.record?.text ?? '').trim();
     const created = new Date(p.record?.createdAt ?? '');
     if (!text || Number.isNaN(created.getTime()) || !isRelevant(text)) continue;
-    items.push(postToItem(p, author.name, text, created));
+    items.push(postToItem(p, author.name, text, created, author.did));
   }
   return items;
 }
