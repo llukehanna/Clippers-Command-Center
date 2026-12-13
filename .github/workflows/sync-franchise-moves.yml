@@ -2,22 +2,34 @@ name: Sync Franchise Moves
 
 # Nightly franchise transactions (scripts/sync-franchise-moves.ts): NBA.com's movement feed, or ESPN's Clippers
 # transactions when NBA.com is blocked or slow. The log line says which source was used.
+#
+# Daily at 14:00 UTC, before sync-schedule and sharing sync-media's 14:07 Neon wake. cron-hub (job
+# `ccc-sync-franchise-moves`, `0 14 * * *`) dispatches it; the GitHub cron below is a guarded fallback.
 
 on:
   schedule:
-    - cron: '30 13 * * *'   # daily at 13:30 UTC, before sync-schedule
+    - cron: '0 14 * * *'   # fallback; skipped when a run covered the last 20 h
   workflow_dispatch:
 
 permissions:
   contents: read
-  actions: write   # dispatches deploy-app.yml at the end
+  actions: write   # dispatches deploy-app.yml at the end (and lets the guard read runs)
 
 concurrency:
   group: db-write
   cancel-in-progress: false
 
 jobs:
+  # Fallback cron only: skip when cron-hub's dispatch (or any non-schedule
+  # run) already covered the slot. Reads the Actions API, never the DB.
+  guard:
+    if: github.event_name == 'schedule'
+    uses: ./.github/workflows/schedule-guard.yml
+    with: { workflow: sync-franchise-moves.yml, hours: 20 }
+
   sync-franchise-moves:
+    needs: guard
+    if: ${{ !cancelled() && needs.guard.outputs.skip != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
 

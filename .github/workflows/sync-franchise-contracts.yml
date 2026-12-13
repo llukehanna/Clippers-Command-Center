@@ -3,22 +3,34 @@ name: Sync Franchise Contracts
 # Weekly franchise contracts and current season (scripts/sync-franchise-contracts.ts): two BBRef pages (contracts and
 # this season's transactions) plus the Wikipedia season page. The step summary lists the counts and the trades still
 # incomplete. A BBRef refusal fails the run and changes nothing.
+#
+# Mondays at 15:05 UTC, sharing sync-media's 15:07 Neon wake. cron-hub (job `ccc-sync-franchise-contracts`,
+# `5 15 * * 1`) dispatches it; the GitHub cron below is a guarded fallback.
 
 on:
   schedule:
-    - cron: '0 15 * * 1'   # Mondays at 15:00 UTC
+    - cron: '5 15 * * 1'   # fallback; skipped when a run covered the last 144 h
   workflow_dispatch:
 
 permissions:
   contents: read
-  actions: write   # dispatches deploy-app.yml at the end
+  actions: write   # dispatches deploy-app.yml at the end (and lets the guard read runs)
 
 concurrency:
   group: db-write
   cancel-in-progress: false
 
 jobs:
+  # Fallback cron only: skip when cron-hub's dispatch (or any non-schedule
+  # run) already covered the slot. Reads the Actions API, never the DB.
+  guard:
+    if: github.event_name == 'schedule'
+    uses: ./.github/workflows/schedule-guard.yml
+    with: { workflow: sync-franchise-contracts.yml, hours: 144 }
+
   sync-franchise-contracts:
+    needs: guard
+    if: ${{ !cancelled() && needs.guard.outputs.skip != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
 

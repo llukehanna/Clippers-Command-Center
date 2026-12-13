@@ -1,8 +1,11 @@
 name: Post-Game Pipeline
 
+# Nightly at 10:00 UTC (3am PDT / 2am PST). cron-hub (job `ccc-post-game`,
+# `0 10 * * *`) dispatches it with no inputs (the defaults below); game-night
+# also dispatches it after a final. The GitHub cron is a guarded fallback.
 on:
   schedule:
-    - cron: '0 10 * * *'   # nightly at 10:00 UTC (3am PDT / 2am PST)
+    - cron: '0 10 * * *'   # fallback; skipped when a run covered the last 12 h
   workflow_dispatch:
     inputs:
       pbp_days:
@@ -16,10 +19,24 @@ on:
 
 permissions:
   contents: read
-  actions: write   # dispatches deploy-app.yml at the end
+  actions: write   # dispatches deploy-app.yml at the end (and lets the guard read runs)
+
+# A cron-hub run and a game-night-dispatched run never write in parallel.
+concurrency:
+  group: post-game
+  cancel-in-progress: false
 
 jobs:
+  # Fallback cron only: skip when cron-hub's dispatch (or any non-schedule
+  # run) already covered the slot. Reads the Actions API, never the DB.
+  guard:
+    if: github.event_name == 'schedule'
+    uses: ./.github/workflows/schedule-guard.yml
+    with: { workflow: post-game.yml, hours: 12 }
+
   post-game:
+    needs: guard
+    if: ${{ !cancelled() && needs.guard.outputs.skip != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
 

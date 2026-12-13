@@ -1,5 +1,6 @@
 // scripts/sync-media.ts
-// News + social → media_items, every 15 minutes (.github/workflows/sync-media.yml).
+// News + social → media_items, one sync per cron-hub dispatch (hourly, not 08–13 UTC;
+// .github/workflows/sync-media.yml).
 // Sources: RSS feeds (lib/media/rss.ts FEEDS), r/LAClippers hot — the public
 // RSS feed by default (no credentials needed; Reddit now gates the OAuth API
 // behind its Responsible Builder Policy approval), or the OAuth JSON API

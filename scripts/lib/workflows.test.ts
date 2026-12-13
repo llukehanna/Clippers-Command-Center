@@ -1,0 +1,38 @@
+import { readFileSync, readdirSync } from 'node:fs';
+import { describe, it, expect } from 'vitest';
+const dir = '.github/workflows';
+const wf = (f: string) => readFileSync(`${dir}/${f}`, 'utf8');
+const GUARDED: Array<[string, string, number]> = [
+  ['sync-odds.yml', '5 */6 * * *', 5], ['sync-schedule.yml', '5 14 * * *', 20], ['sync-franchise-moves.yml', '0 14 * * *', 20],
+  ['sync-franchise-contracts.yml', '5 15 * * 1', 144], ['post-game.yml', '0 10 * * *', 12], ['deploy-app.yml', '30 11 * * *', 6],
+];
+describe('workflow invariants', () => {
+  it('sync-media syncs once per dispatch: no schedule, no loop, short timeout', () => {
+    const t = wf('sync-media.yml');
+    expect(t).not.toMatch(/^\s*schedule:/m);
+    expect(t).not.toMatch(/sleep 3600|while \[/);
+    expect(t).toMatch(/timeout-minutes: 15/);
+    expect(t).toMatch(/workflow_dispatch:/);
+  });
+  it.each(GUARDED)('%s keeps its fallback cron behind the schedule guard', (f, cron, hours) => {
+    const t = wf(f);
+    expect(t).toContain(`- cron: '${cron}'`);
+    expect(t).toContain('uses: ./.github/workflows/schedule-guard.yml');
+    expect(t).toMatch(new RegExp(`workflow: ${f.replace('.', '\\.')}, hours: ${hours} }`));
+    expect(t).toContain("needs.guard.outputs.skip != 'true'");
+  });
+  it('game-night: one runner at a time, newest pending wins, no inputs (a dispatched restart is harmless)', () => {
+    const t = wf('game-night.yml');
+    expect(t).toMatch(/concurrency:\n\s+group: game-night\n\s+cancel-in-progress: false/);
+    expect(t).toMatch(/workflow_dispatch:\n\npermissions/);
+    expect(t).toContain("- cron: '20 15-23 * * *'");
+  });
+  it('post-game, sync-odds and sync-schedule never run two at once', () => {
+    for (const [f, g] of [['post-game.yml', 'post-game'], ['sync-odds.yml', 'sync-odds'], ['sync-schedule.yml', 'sync-schedule']])
+      expect(wf(f)).toMatch(new RegExp(`group: ${g}\\n\\s+cancel-in-progress: false`));
+  });
+  it('keepalive re-enables every workflow that has a schedule', () => {
+    const keep = wf('keepalive.yml');
+    for (const f of readdirSync(dir).filter((f) => /^\s*schedule:/m.test(wf(f)))) expect(keep).toContain(f);
+  });
+});

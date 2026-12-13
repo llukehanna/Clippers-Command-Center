@@ -9,6 +9,13 @@ name: Game Night (live)
 #
 # Hours cover NBA tip times in US Eastern/Pacific (noon ET through late West
 # Coast overtime): 15:00–23:59 and 00:00–05:59 UTC.
+#
+# cron-hub also dispatches the hourly restart check (job `ccc-game-night`,
+# `20 0-5,15-23 * * *`) because GitHub drops most scheduled runs; these crons
+# stay unguarded since duplicates are harmless. A restart that arrives while a
+# chain run is active waits in the concurrency group and is replaced by, or
+# replaces, the chain's own successor (same main ref, no inputs), so at most
+# one runner runs and one waits.
 on:
   schedule:
     - cron: '20 15-23 * * *'
