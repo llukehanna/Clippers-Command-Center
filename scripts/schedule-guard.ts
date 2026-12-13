@@ -27,7 +27,10 @@ async function fetchRuns(file: string, sinceMs: number): Promise<GuardRun[] | nu
       },
       signal: AbortSignal.timeout(15_000),
     });
-    if (!res.ok) return null;
+    if (!res.ok) {
+      console.log(`schedule-guard: workflow runs API returned HTTP ${res.status}`);
+      return null;
+    }
     const json = (await res.json()) as { workflow_runs?: GuardRun[] };
     return Array.isArray(json.workflow_runs) ? json.workflow_runs : null;
   } catch {

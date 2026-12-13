@@ -8,6 +8,7 @@ export interface GuardRun {
   status: string;
   conclusion: string | null;
   created_at: string;
+  event: string;
 }
 
 /** `runs === null` means the API could not be read: fail open and run. */
@@ -17,6 +18,7 @@ export function decideSkip(runs: GuardRun[] | null, selfId: number, nowMs: numbe
   return runs.some(
     (r) =>
       r.id !== selfId &&
+      r.event !== 'schedule' && // guard-skipped schedule runs conclude success; only real work counts
       Date.parse(r.created_at) >= cutoff &&
       (r.conclusion === 'success' || r.status !== 'completed'),
   );
