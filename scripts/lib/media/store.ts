@@ -4,6 +4,7 @@
 import { sql as rootSql } from '../db.js';
 import type { Db } from '../upserts.js';
 import { isHttpUrl, MEDIA_RETENTION_DAYS } from './normalize.js';
+import { MEDIA_HEALTH_KEY, type SourceHealth } from './health.js';
 import type { MediaItemInput } from './types.js';
 
 export { MEDIA_RETENTION_DAYS };
@@ -71,4 +72,21 @@ export async function loadRosterNames(db: Db = rootSql): Promise<string[]> {
     const name = (p as { name?: unknown } | null)?.name;
     return typeof name === 'string' && name ? [name] : [];
   });
+}
+
+/** Per-source health from app_kv; {} when missing or not a plain object. */
+export async function loadSourceHealth(db: Db = rootSql): Promise<SourceHealth> {
+  const rows = await db<{ value: unknown }[]>`
+    SELECT value::jsonb AS value FROM app_kv WHERE key = ${MEDIA_HEALTH_KEY}
+  `;
+  const v = rows[0]?.value;
+  return v && typeof v === 'object' && !Array.isArray(v) ? (v as SourceHealth) : {};
+}
+
+export async function saveSourceHealth(health: SourceHealth, db: Db = rootSql): Promise<void> {
+  await db`
+    INSERT INTO app_kv (key, value, updated_at)
+    VALUES (${MEDIA_HEALTH_KEY}, ${db.json(health as unknown as Record<string, string>)}, now())
+    ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()
+  `;
 }
