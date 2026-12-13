@@ -15,13 +15,16 @@ export interface FeedConfig {
    */
   splitPublisher: boolean;
   priority: number;
+  /** Keep only entries whose byline equals this (trim, case-insensitive). */
+  author?: string;
 }
 
 export const FEEDS: FeedConfig[] = [
   { source: 'ESPN', url: 'https://www.espn.com/espn/rss/nba/news', requireMention: true, splitPublisher: false, priority: 1 },
   // The LA Times "Clippers" feed also carries general-sports stories.
   { source: 'LA Times', url: 'https://www.latimes.com/sports/clippers/rss2.0.xml', requireMention: true, splitPublisher: false, priority: 1 },
-  // Clips Nation ('https://www.clipsnation.com/rss/index.xml') and NBA.com
+  // 213Hoops is the successor to Clips Nation. Clips Nation
+  // ('https://www.clipsnation.com/rss/index.xml') and NBA.com
   // ('https://www.nba.com/clippers/rss.xml') were dropped 2026-09-27: both
   // now 404 (Clips Nation's own <link rel="alternate"> still advertises the
   // same dead URL; NBA.com serves its SPA shell instead of XML at that path)
@@ -31,6 +34,10 @@ export const FEEDS: FeedConfig[] = [
     url: 'https://news.google.com/rss/search?q=%22LA+Clippers%22&hl=en-US&gl=US&ceid=US:en',
     requireMention: false, splitPublisher: true, priority: 2,
   },
+  { source: '213Hoops', url: 'https://213hoops.com/feed/', requireMention: false, splitPublisher: false, priority: 1 },
+  // Team feed, but only Tomer Azarly's byline (never the site-wide feed).
+  { source: 'ClutchPoints', url: 'https://clutchpoints.com/nba/los-angeles-clippers/feed', requireMention: false, splitPublisher: false, priority: 1, author: 'Tomer Azarly' },
+  { source: 'RealGM', url: 'https://basketball.realgm.com/rss/wiretap/0/0.xml', requireMention: true, splitPublisher: false, priority: 2 },
 ];
 
 // parseTagValue: false keeps every value a string (a title "007" stays "007").
@@ -100,6 +107,7 @@ export function parseFeed(xml: string, feed: FeedConfig): MediaItemInput[] {
     const published = new Date(e.date);
     if (!e.title || !/^https?:\/\//.test(e.link) || Number.isNaN(published.getTime())) continue;
     if (feed.requireMention && !MENTION.test(`${e.title} ${e.description}`)) continue;
+    if (feed.author && (e.author ?? '').trim().toLowerCase() !== feed.author.trim().toLowerCase()) continue;
 
     let title = e.title;
     let source = feed.source;
