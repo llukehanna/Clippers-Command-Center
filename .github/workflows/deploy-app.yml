@@ -21,12 +21,13 @@ name: Deploy app
 # (covers a failed data job and calendar rollovers), dispatched by cron-hub
 # (job `ccc-deploy-app`, `30 11 * * *`), with the GitHub cron as a guarded
 # fallback; manual runs, with `full_refresh` to re-pull every payload.
+# The fallback cron runs 12 minutes after cron-hub's minute so the guard sees its dispatch first.
 on:
   push:
     branches: [main]
     paths-ignore: ['workers/live-hub/**', 'docs/**', 'Docs/**', '**/*.md']
   schedule:
-    - cron: '30 11 * * *'   # fallback; skipped when a run covered the last 6 h
+    - cron: '42 11 * * *'  # fallback; skipped when a run covered the last 6 h
   workflow_dispatch:
     inputs:
       full_refresh:

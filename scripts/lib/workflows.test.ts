@@ -3,8 +3,8 @@ import { describe, it, expect } from 'vitest';
 const dir = '.github/workflows';
 const wf = (f: string) => readFileSync(`${dir}/${f}`, 'utf8');
 const GUARDED: Array<[string, string, number]> = [
-  ['sync-odds.yml', '5 */6 * * *', 5], ['sync-schedule.yml', '5 14 * * *', 20], ['sync-franchise-moves.yml', '0 14 * * *', 20],
-  ['sync-franchise-contracts.yml', '5 15 * * 1', 144], ['post-game.yml', '0 10 * * *', 12], ['deploy-app.yml', '30 11 * * *', 6],
+  ['sync-odds.yml', '17 */6 * * *', 5], ['sync-schedule.yml', '17 14 * * *', 20], ['sync-franchise-moves.yml', '12 14 * * *', 20],
+  ['sync-franchise-contracts.yml', '17 15 * * 1', 144], ['post-game.yml', '12 10 * * *', 12], ['deploy-app.yml', '42 11 * * *', 6],
 ];
 describe('workflow invariants', () => {
   it('sync-media syncs once per dispatch: no schedule, no loop, short timeout', () => {

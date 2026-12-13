@@ -3,9 +3,10 @@ name: Sync Schedule
 # Daily at 14:05 UTC (7am PDT / 6am PST), sharing sync-media's 14:07 Neon
 # wake. cron-hub (job `ccc-sync-schedule`, `5 14 * * *`) dispatches it; the
 # GitHub cron below is a guarded fallback for when cron-hub is down.
+# The fallback cron runs 12 minutes after cron-hub's minute so the guard sees its dispatch first.
 on:
   schedule:
-    - cron: '5 14 * * *'   # fallback; skipped when a run covered the last 20 h
+    - cron: '17 14 * * *'  # fallback; skipped when a run covered the last 20 h
   workflow_dispatch:
 
 permissions:

@@ -3,9 +3,10 @@ name: Sync Odds
 # Every 6 hours. cron-hub (job `ccc-sync-odds`, `5 */6 * * *`) dispatches it;
 # the GitHub cron below is a guarded fallback for when cron-hub is down. The
 # :05 minute shares sync-media's :07 Neon wake at 00, 06 and 18 UTC.
+# The fallback cron runs 12 minutes after cron-hub's minute so the guard sees its dispatch first.
 on:
   schedule:
-    - cron: '5 */6 * * *'   # fallback; skipped when a run covered the last 5 h
+    - cron: '17 */6 * * *'  # fallback; skipped when a run covered the last 5 h
   workflow_dispatch:
 
 permissions:

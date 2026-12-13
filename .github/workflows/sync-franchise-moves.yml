@@ -6,9 +6,10 @@ name: Sync Franchise Moves
 # Daily at 14:00 UTC, before sync-schedule and sharing sync-media's 14:07 Neon wake. cron-hub (job
 # `ccc-sync-franchise-moves`, `0 14 * * *`) dispatches it; the GitHub cron below is a guarded fallback.
 
+# The fallback cron runs 12 minutes after cron-hub's minute so the guard sees its dispatch first.
 on:
   schedule:
-    - cron: '0 14 * * *'   # fallback; skipped when a run covered the last 20 h
+    - cron: '12 14 * * *'  # fallback; skipped when a run covered the last 20 h
   workflow_dispatch:
 
 permissions:
