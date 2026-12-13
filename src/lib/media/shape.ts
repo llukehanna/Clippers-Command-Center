@@ -1,6 +1,8 @@
 // src/lib/media/shape.ts
 // Ranking for /api/media. Pure.
-import type { MediaItem } from '../ui/types';
+import type { MediaItem, StoryGroup } from '../ui/types';
+import { groupStories, pickTopStories } from './cluster';
+import { isPicksTitle } from './picks';
 
 /** Hacker-News-style heat: engagement decayed by age in hours. */
 export function socialScore(item: Pick<MediaItem, 'engagement' | 'published_at'>, now: Date): number {
@@ -10,11 +12,20 @@ export function socialScore(item: Pick<MediaItem, 'engagement' | 'published_at'>
 
 const REDDIT_SOURCE = 'r/LAClippers';
 
-export function shapeMedia(rows: MediaItem[], now: Date, limit: number): { articles: MediaItem[]; social: MediaItem[] } {
-  const articles = rows
-    .filter((r) => r.kind === 'article')
-    .sort((a, b) => b.published_at.localeCompare(a.published_at))
-    .slice(0, limit);
+export interface ShapedMedia {
+  articles: MediaItem[];
+  social: MediaItem[];
+  top: StoryGroup[];
+  latest: StoryGroup[];
+}
+
+export function shapeMedia(rows: MediaItem[], now: Date, limit: number): ShapedMedia {
+  // Betting picks pages stored before the sync filtered them are dropped here.
+  const groups = groupStories(rows.filter((r) => r.kind === 'article' && !isPicksTitle(r.title)));
+  const top = pickTopStories(groups, now);
+  const latest = groups.filter((g) => !top.includes(g)).slice(0, limit);
+  // One article per story, so Home's headlines don't repeat a story either.
+  const articles = groups.map((g) => g.items[0]).slice(0, limit);
 
   const socialRows = rows.filter((r) => r.kind !== 'article');
 
@@ -57,5 +68,5 @@ export function shapeMedia(rows: MediaItem[], now: Date, limit: number): { artic
   }
 
   const social = [...tweets, ...restOrdered].slice(0, limit);
-  return { articles, social };
+  return { articles, social, top, latest };
 }

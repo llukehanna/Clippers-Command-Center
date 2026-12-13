@@ -102,4 +102,27 @@ describe('shapeMedia', () => {
     const out = shapeMedia(rows, now, 3);
     expect(out.social.map((i) => i.media_id)).toEqual(['r-rank1', 'b-hot', 'r-rank2']);
   });
+
+  it('groups same-story articles: one per story in articles, Top stories split out of latest, picks pages dropped', () => {
+    const harris = (src: string, h: number) =>
+      item({ media_id: `h-${src}`, source: src, title: 'Tobias Harris expected to make Spurs debut Sunday vs. Clippers', published_at: hoursAgo(h) });
+    const rows = [
+      harris('ESPN', 3),
+      harris('Yahoo Sports', 2),
+      harris('RealGM', 1),
+      item({ media_id: 'preview', source: '213Hoops', title: 'Clippers vs Spurs Preview: An Uphill Battle Against Wemby', published_at: hoursAgo(4) }),
+      item({ media_id: 'picks', source: 'PickDawgz', title: 'Clippers vs Spurs Prediction 12/13/2026 NBA Picks Today', published_at: hoursAgo(0.5) }),
+    ];
+    const out = shapeMedia(rows, now, 10);
+    expect(out.articles.map((i) => i.media_id)).toEqual(['h-RealGM', 'preview']);
+    expect(out.top).toHaveLength(1);
+    expect(out.top[0].lead.media_id).toBe('h-ESPN');
+    expect(out.top[0].outlets).toEqual(['ESPN', 'Yahoo Sports', 'RealGM']);
+    expect(out.latest.map((g) => g.lead.media_id)).toEqual(['preview']);
+  });
+
+  it('applies the limit to latest stories', () => {
+    const rows = [1, 2, 3].map((h) => item({ media_id: `a${h}`, title: `Headline number ${h} about Zubac rebounding record ${h}`, published_at: hoursAgo(h * 60) }));
+    expect(shapeMedia(rows, now, 2).latest.map((g) => g.lead.media_id)).toEqual(['a1', 'a2']);
+  });
 });

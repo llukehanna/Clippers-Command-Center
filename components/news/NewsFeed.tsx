@@ -6,6 +6,7 @@ import { EmptyState } from '@/components/ui/empty-state'
 import { SkeletonRows } from '@/components/shell/PageSkeleton'
 import { ArticleCard } from '@/components/news/ArticleCard'
 import { SocialCard } from '@/components/news/SocialCard'
+import { MoreCoverage, StoryCard } from '@/components/news/StoryCard'
 import type { MediaPayload } from '@/src/lib/ui/types'
 
 export type NewsShow = 'all' | 'articles' | 'social'
@@ -30,26 +31,47 @@ export function NewsFeed({ show }: { show: NewsShow }) {
     )
   }
 
-  const articles = data.articles ?? []
+  const top = data.top ?? []
+  // A response cached before stories existed has only the flat list: show each article as its own story.
+  const latest = data.latest ?? (data.articles ?? []).map((a) => ({ lead: a, items: [a], outlets: [a.source], latest: a.published_at }))
   const social = data.social ?? []
   const showArticles = show !== 'social'
   const showSocial = show !== 'articles'
 
-  if (articles.length === 0 && social.length === 0) {
+  if (top.length === 0 && latest.length === 0 && social.length === 0) {
     return <EmptyState title="Nothing new yet" body="Articles and posts from the last week show up here." />
   }
 
   return (
     <div className={`enter grid grid-cols-1 items-start gap-6 lg:gap-[18px] ${showArticles && showSocial ? 'lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]' : ''}`}>
       {showArticles && (
-        <section>
-          <Eyebrow aside={`${articles.length}`}>Articles</Eyebrow>
-          {articles.length ? (
-            <div className="panel p-1.5">{articles.map((a) => <ArticleCard key={a.media_id} item={a} />)}</div>
-          ) : (
-            <EmptyState title="No articles this week" />
+        <div className="flex min-w-0 flex-col gap-[26px]">
+          {top.length > 0 && (
+            <section>
+              <Eyebrow aside="by outlets covering it">Top stories</Eyebrow>
+              <div className="flex flex-col gap-2.5">
+                {top.map((g, i) => (
+                  <StoryCard key={g.lead.media_id} group={g} lead={i === 0} />
+                ))}
+              </div>
+            </section>
           )}
-        </section>
+          <section>
+            <Eyebrow aside={`${latest.length}`}>{top.length > 0 ? 'Latest' : 'Articles'}</Eyebrow>
+            {latest.length ? (
+              <div className="panel p-1.5">
+                {latest.map((g) => (
+                  <div key={g.items[0].media_id}>
+                    <ArticleCard item={g.items[0]} />
+                    <MoreCoverage items={g.items.slice(1)} />
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <EmptyState title="No articles this week" />
+            )}
+          </section>
+        </div>
       )}
       {showSocial && (
         <section>
