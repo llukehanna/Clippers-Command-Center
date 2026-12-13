@@ -144,6 +144,15 @@ it('keeps only the configured author when a feed sets one', () => {
   expect(parseFeed(CP, { ...clutch, author: 'tomer azarly' })).toHaveLength(1);
   expect(parseFeed(CP, { ...clutch, author: undefined })).toHaveLength(3);
 });
+it('normalises bylines: whitespace, case, a leading "by", and the RSS email (Name) form', () => {
+  const feed = (author: string) => `<?xml version="1.0"?><rss version="2.0"><channel><item><title>Clippers news</title><link>https://x.test/a</link>
+    <pubDate>Mon, 20 Oct 2026 05:00:00 GMT</pubDate><author>${author}</author></item></channel></rss>`;
+  for (const a of ['By Tomer Azarly', '  tomer   AZARLY ', 'tomer@example.com (Tomer Azarly)', 'BY  tomer azarly'])
+    expect(parseFeed(feed(a), clutch)).toHaveLength(1);
+  expect(parseFeed(feed('Tomer Azarlyx'), clutch)).toHaveLength(0);
+  expect(parseFeed(feed('By Someone Else'), { ...clutch, author: ' by  Tomer Azarly' })).toHaveLength(0);
+  expect(parseFeed(feed('Tomer Azarly'), { ...clutch, author: ' by  Tomer Azarly' })).toHaveLength(1);
+});
 it('ships the three new sources with their filters, and none of the banned feeds', () => {
   expect(FEEDS.find((f) => f.source === '213Hoops')).toMatchObject({ url: 'https://213hoops.com/feed/', requireMention: false, priority: 1 });
   expect(FEEDS.find((f) => f.source === 'ClutchPoints')).toMatchObject({ url: 'https://clutchpoints.com/nba/los-angeles-clippers/feed', author: 'Tomer Azarly' });

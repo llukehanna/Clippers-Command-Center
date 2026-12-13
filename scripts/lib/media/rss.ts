@@ -15,7 +15,7 @@ export interface FeedConfig {
    */
   splitPublisher: boolean;
   priority: number;
-  /** Keep only entries whose byline equals this (trim, case-insensitive). */
+  /** Keep only entries whose byline equals this (see normalizeByline). */
   author?: string;
 }
 
@@ -52,6 +52,13 @@ export function text(v: unknown): string {
   if (v == null) return '';
   if (typeof v === 'object') return text((v as Node)['#text']);
   return String(v).trim();
+}
+/** Trim, collapse whitespace, lowercase, drop a leading "by " and the RSS `email (Name)` wrapper. */
+export function normalizeByline(raw: string): string {
+  let s = raw.replace(/\s+/g, ' ').trim();
+  const paren = /^\S+@\S+\s*\(([^)]+)\)$/.exec(s);
+  if (paren) s = paren[1];
+  return s.replace(/^by\s+/i, '').replace(/\s+/g, ' ').trim().toLowerCase();
 }
 export const stripHtml = (s: string) => s.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
 export const attr = (v: unknown, name: string): string | null => {
@@ -107,7 +114,7 @@ export function parseFeed(xml: string, feed: FeedConfig): MediaItemInput[] {
     const published = new Date(e.date);
     if (!e.title || !/^https?:\/\//.test(e.link) || Number.isNaN(published.getTime())) continue;
     if (feed.requireMention && !MENTION.test(`${e.title} ${e.description}`)) continue;
-    if (feed.author && (e.author ?? '').trim().toLowerCase() !== feed.author.trim().toLowerCase()) continue;
+    if (feed.author && normalizeByline(e.author ?? '') !== normalizeByline(feed.author)) continue;
 
     let title = e.title;
     let source = feed.source;
