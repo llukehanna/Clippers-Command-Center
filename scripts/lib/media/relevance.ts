@@ -13,7 +13,9 @@ export const COMMON_SURNAMES: ReadonlySet<string> = new Set(
 const MIN_LAST_NAME_LETTERS = 5;
 
 export function buildClippersMatcher(rosterNames: string[]): (text: string) => boolean {
-  const needles = new Set<string>(['clippers']);
+  // 'laclippers' is what #LAClippers / @LAClippers normalise to; a trailing-s
+  // variant of each needle covers possessives ("Harden's" -> "hardens").
+  const needles = new Set<string>(['clippers', 'laclippers']);
   for (const raw of rosterNames) {
     const full = normalizePersonName(raw);
     if (!full) continue;
@@ -21,7 +23,7 @@ export function buildClippersMatcher(rosterNames: string[]): (text: string) => b
     const last = full.split(' ').pop() ?? '';
     if (last.length >= MIN_LAST_NAME_LETTERS && !COMMON_SURNAMES.has(last)) needles.add(last);
   }
-  const padded = [...needles].map((n) => ` ${n} `);
+  const padded = [...needles].flatMap((n) => [` ${n} `, ` ${n}s `]);
   return (text: string): boolean => {
     const hay = ` ${normalizePersonName(text)} `;
     return padded.some((n) => hay.includes(n));

@@ -17,6 +17,16 @@ describe('buildClippersMatcher', () => {
     expect(is('Jones and Brown lead Boston')).toBe(false);
     expect(is('Beal')).toBe(false);
   });
+  it('matches possessives, punctuation and the #LAClippers hashtag', () => {
+    const r = buildClippersMatcher(['James Harden', 'Ivica Zubac', 'Brook Lopez']);
+    expect(r("Harden's step-back sinks Denver")).toBe(true);
+    expect(r('Zubac’s double-double')).toBe(true);
+    expect(r('Injury report: Lopez, questionable')).toBe(true);
+    expect(r('Brook Lopez’s return')).toBe(true);
+    expect(buildClippersMatcher([])('Big night #LAClippers')).toBe(true);
+    expect(buildClippersMatcher([])('Follow @LAClippers for more')).toBe(true);
+    expect(buildClippersMatcher([])("Hardens the defense")).toBe(false);
+  });
   it('rejects other teams’ news and works with an empty roster', () => {
     expect(is("Dallas' Kyrie Irving sustained a fractured left thumb")).toBe(false);
     expect(buildClippersMatcher([])('Clippers sign a two-way guard')).toBe(true);
