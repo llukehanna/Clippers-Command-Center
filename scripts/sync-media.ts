@@ -14,7 +14,8 @@
 // Health: per-source status is kept in app_kv 'media:source_health' (one read,
 // one write per run); a source with no items for 7 days emits a GitHub
 // ::warning. One failing source doesn't fail the run; all sources failing
-// does. --dry-run fetches and reports without writing (and without any DB).
+// does. --dry-run fetches and reports without writing and opens no DB connection
+// (it still needs DATABASE_URL set: lib/db.ts exits without it).
 //
 // Run via: npm run sync-media [-- --dry-run]
 import { sql } from './lib/db.js';
@@ -44,18 +45,24 @@ async function fetchText(url: string): Promise<string> {
 async function main() {
   const dryRun = process.argv.includes('--dry-run');
 
-  let rosterNames: string[] = [];
-  if (dryRun) {
-    log('dry run: relevance uses the team name only (no DB)');
-  } else {
-    try {
-      rosterNames = await loadRosterNames();
-    } catch (err) {
-      log(`roster unavailable (${(err as Error).message}); relevance uses the team name only`);
+  // The roster (a DB read) loads lazily, the first time an author feed needs
+  // relevance, so the connection opens after the plain HTTP fetches. A dry run
+  // never touches the DB: relevance then uses the team name only.
+  let matcher: Promise<(text: string) => boolean> | undefined;
+  const getMatcher = (): Promise<(text: string) => boolean> => (matcher ??= (async () => {
+    let rosterNames: string[] = [];
+    if (dryRun) {
+      log('dry run: relevance uses the team name only (no DB)');
+    } else {
+      try {
+        rosterNames = await loadRosterNames();
+      } catch (err) {
+        log(`roster unavailable (${(err as Error).message}); relevance uses the team name only`);
+      }
+      log(`roster: ${rosterNames.length} name(s)`);
     }
-    log(`roster: ${rosterNames.length} name(s)`);
-  }
-  const isRelevant = buildClippersMatcher(rosterNames);
+    return buildClippersMatcher(rosterNames);
+  })());
 
   const jobs: SourceJob[] = FEEDS.map((feed) => ({ source: feed.source, run: async () => parseFeed(await fetchText(feed.url), feed) }));
 
@@ -70,9 +77,13 @@ async function main() {
     jobs.push({ source: redditSource, run: async () => redditRssToItems(await fetchRedditRss(REDDIT_USER_AGENT || REDDIT_DEFAULT_USER_AGENT)) });
   }
 
-  // Author feeds go before search so an author item wins dedupe on equal priority.
+  // Author feeds go last (the roster loads at the first one) and before search so an
+  // author item wins dedupe on equal priority.
   for (const a of BSKY_AUTHORS) {
-    jobs.push({ source: `Bluesky @${a.handle}`, run: async () => authorFeedToItems(await fetchAuthorFeed(a), a, isRelevant) });
+    jobs.push({ source: `Bluesky @${a.handle}`, run: async () => {
+      const resp = await fetchAuthorFeed(a);
+      return authorFeedToItems(resp, a, await getMatcher());
+    } });
   }
   const skipped: string[] = [];
   const { BSKY_HANDLE, BSKY_APP_PASSWORD } = process.env;
@@ -93,7 +104,7 @@ async function main() {
       const now = new Date();
       const health = recordRun(await loadSourceHealth(), results, now);
       await saveSourceHealth(health);
-      for (const s of staleSources(health, now)) console.log(staleWarning(s));
+      for (const s of staleSources(health, now, undefined, results)) console.log(staleWarning(s));
     } catch (err) {
       console.log(`::warning title=Media health not saved::${escapeAnnotation((err as Error).message)}`);
     }

@@ -28,6 +28,13 @@ describe('source health', () => {
     expect(staleSources(h, at(7))).toEqual([{ source: '213Hoops', days: 7, lastError: null }, { source: 'RealGM', days: 7, lastError: 'HTTP 403' }]);
   });
 
+  it('does not warn for sources skipped this run', () => {
+    const h = recordRun({}, [ok('Bluesky search', 1), ok('213Hoops', 1)], t0);
+    const results = [{ source: 'Bluesky search', status: 'skipped' as const, count: 0, error: null }, ok('213Hoops', 0)];
+    expect(staleSources(h, at(9), 7, results).map((s) => s.source)).toEqual(['213Hoops']);
+    expect(staleSources(h, at(9)).map((s) => s.source)).toEqual(['Bluesky search', '213Hoops']);
+  });
+
   it('formats a single-line GitHub warning', () => {
     expect(staleWarning({ source: 'RealGM', days: 8, lastError: 'HTTP 403\nblocked' }))
       .toBe('::warning title=Media source quiet::RealGM: no items for 8 days (last error: HTTP 403%0Ablocked)');

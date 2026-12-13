@@ -44,9 +44,12 @@ export function recordRun(prev: SourceHealth, results: SourceResult[], now: Date
   return next;
 }
 
-export function staleSources(health: SourceHealth, now: Date, days = STALE_DAYS): Array<{ source: string; days: number; lastError: string | null }> {
+/** With `results`, only sources that ran this time (ok/error) can warn; a deliberately skipped source stays quiet. */
+export function staleSources(health: SourceHealth, now: Date, days = STALE_DAYS, results?: SourceResult[]): Array<{ source: string; days: number; lastError: string | null }> {
+  const ran = results ? new Set(results.filter((r) => r.status !== 'skipped').map((r) => r.source)) : null;
   const out: Array<{ source: string; days: number; lastError: string | null }> = [];
   for (const [source, e] of Object.entries(health)) {
+    if (ran && !ran.has(source)) continue;
     const since = Date.parse(e.lastItemsAt ?? e.firstSeenAt);
     if (Number.isNaN(since)) continue;
     const elapsed = (now.getTime() - since) / DAY_MS;
