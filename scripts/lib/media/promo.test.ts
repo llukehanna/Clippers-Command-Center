@@ -10,6 +10,8 @@ describe('promo filter', () => {
       'Caesars Sportsbook promo for Clippers-Nuggets',
       'DraftKings promo: Clippers vs Lakers',
       'NBA best bets tonight: Clippers vs. Nuggets',
+      'LA Clippers vs San Antonio Spurs Prediction, Picks & Odds | NBA Sunday',
+      'Clippers vs Spurs Picks, Prop Bets For December 13, 2026 - NBA Predictions',
     ])
       expect(isPromoTitle(t), t).toBe(true);
   });

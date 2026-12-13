@@ -322,10 +322,27 @@ export interface MediaItem {
   feed_rank: number | null
 }
 
+/** Articles reporting the same story, grouped by /api/media. */
+export interface StoryGroup {
+  /** The headline shown for the group: best outlet, then newest. */
+  lead: MediaItem
+  /** Every article in the group, newest first (includes lead). */
+  items: MediaItem[]
+  /** Distinct outlets, priority outlets first. */
+  outlets: string[]
+  /** published_at of the newest article. */
+  latest: string
+}
+
 export interface MediaPayload {
   meta: MetaEnvelope
+  /** One article per story (its newest), newest first. */
   articles: MediaItem[]
   social: MediaItem[]
+  /** Stories 3+ outlets covered in the last 24 hours, hottest first (at most 3). Absent in responses cached before stories existed. */
+  top?: StoryGroup[]
+  /** Every other story, newest first. Absent in responses cached before stories existed. */
+  latest?: StoryGroup[]
 }
 
 // ─── Franchise (/api/franchise/*) ────────────────────────────────────────────

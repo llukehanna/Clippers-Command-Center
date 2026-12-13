@@ -9,6 +9,8 @@ import type { MediaItem } from '@/src/lib/ui/types';
 
 const DEFAULT_LIMIT = 30;
 const MAX_LIMIT = 60;
+/** Newest articles grouped into stories. ~30 arrive a day, so this covers about five days. */
+const ARTICLE_POOL = 150;
 
 export async function loadMedia(url: URL): Promise<ApiResult> {
   try {
@@ -21,10 +23,11 @@ export async function loadMedia(url: URL): Promise<ApiResult> {
 
     type Row = Omit<MediaItem, 'published_at'> & { published_at: Date };
 
-    // Articles: recency-only, so a LIMIT before shapeMedia is safe (it re-sorts
-    // by published_at DESC anyway). Social: no row cap — a hot older post must
-    // survive to be ranked by shapeMedia's engagement-decay score; the 7-day
-    // retention window (Docs/migrations/2026-10-media.sql) already bounds it.
+    // Articles: the newest ARTICLE_POOL rows, whatever the limit, so a story
+    // groups the same way for Home (limit=3) and /news. Social: no row cap — a
+    // hot older post must survive to be ranked by shapeMedia's engagement-decay
+    // score; the 7-day retention window (Docs/migrations/2026-10-media.sql)
+    // already bounds it.
     const [articleRows, socialRows] = await Promise.all([
       kind === 'social'
         ? Promise.resolve<Row[]>([])
@@ -35,7 +38,7 @@ export async function loadMedia(url: URL): Promise<ApiResult> {
             WHERE published_at > now() - interval '7 days'
               AND kind = 'article'
             ORDER BY published_at DESC
-            LIMIT ${limit}
+            LIMIT ${ARTICLE_POOL}
           `,
       kind === 'article'
         ? Promise.resolve<Row[]>([])
@@ -50,8 +53,8 @@ export async function loadMedia(url: URL): Promise<ApiResult> {
     ]);
 
     const items: MediaItem[] = [...articleRows, ...socialRows].map((r) => ({ ...r, published_at: r.published_at.toISOString() }));
-    const { articles, social } = shapeMedia(items, new Date(), limit);
-    return json({ meta: buildMeta('db', 60), articles, social }, { headers: { 'Cache-Control': 'public, max-age=60' } });
+    const { articles, social, top, latest } = shapeMedia(items, new Date(), limit);
+    return json({ meta: buildMeta('db', 60), articles, social, top, latest }, { headers: { 'Cache-Control': 'public, max-age=60' } });
   } catch (err) {
     console.error('[GET /api/media] Unexpected error:', err);
     return json(buildError('INTERNAL_ERROR', 'Failed to fetch media'), { status: 500 });

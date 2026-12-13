@@ -1,7 +1,9 @@
 // scripts/lib/media/promo.ts
 // Drops sportsbook promos and betting pages. Adapted from News
-// src/sources/blocklist.ts. Never matches bare "pick(s)" or "best bet".
+// src/sources/blocklist.ts, plus betting picks/prediction pages (src/lib/media/picks.ts).
+// Never matches bare "pick(s)" or "best bet".
 import type { MediaItemInput } from './types.js';
+import { isPicksTitle } from '../../../src/lib/media/picks.js';
 
 /** URL fragments that mark betting/promo pages. */
 export const BLOCKED_URL_FRAGMENTS: readonly string[] = ['/betting/', '/sportsbooks/', 'promo-code', 'kalshi-promo'];
@@ -15,7 +17,7 @@ const SIGNUP_BONUS = /\bsign-?up bonus\b/i;
 const BETTING_CONTEXT = /\b(?:bet|bets|betting|sportsbook|casino|dfs|draftkings|fanduel|kalshi|caesars|betmgm|fanatics|bet365|prizepicks|underdog|polymarket)\b/i;
 
 export function isPromoTitle(title: string): boolean {
-  return PROMO_TITLE.test(title) || (SIGNUP_BONUS.test(title) && BETTING_CONTEXT.test(title));
+  return PROMO_TITLE.test(title) || (SIGNUP_BONUS.test(title) && BETTING_CONTEXT.test(title)) || isPicksTitle(title);
 }
 
 export function isPromoItem(item: Pick<MediaItemInput, 'title' | 'url'>): boolean {
