@@ -57,3 +57,18 @@ export async function clearFeedRanks(source: string, db: Db = rootSql): Promise<
   const result = await db`UPDATE media_items SET feed_rank = NULL WHERE source = ${source} AND feed_rank IS NOT NULL`;
   return result.count;
 }
+
+const ROSTER_KEY = 'roster:LAC';
+
+/** Current Clippers roster names from the nightly roster snapshot; [] when absent. */
+export async function loadRosterNames(db: Db = rootSql): Promise<string[]> {
+  const rows = await db<{ players: unknown }[]>`
+    SELECT (value->'players')::jsonb AS players FROM app_kv WHERE key = ${ROSTER_KEY}
+  `;
+  const players = rows[0]?.players;
+  if (!Array.isArray(players)) return [];
+  return players.flatMap((p) => {
+    const name = (p as { name?: unknown } | null)?.name;
+    return typeof name === 'string' && name ? [name] : [];
+  });
+}
