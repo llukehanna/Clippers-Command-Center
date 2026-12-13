@@ -17,15 +17,17 @@ name: Deploy app
 #
 # Triggers: pushes to main; data jobs dispatch it after they write
 # (post-game, sync-schedule, sync-franchise-moves, sync-franchise-contracts,
-# sync-odds when it stored new snapshots); a daily safety-net build (covers
-# a failed data job and calendar rollovers); manual runs, with `full_refresh`
-# to re-pull every payload.
+# sync-odds when it stored new snapshots); a daily 11:30 UTC safety-net build
+# (covers a failed data job and calendar rollovers), dispatched by cron-hub
+# (job `ccc-deploy-app`, `30 11 * * *`), with the GitHub cron as a guarded
+# fallback; manual runs, with `full_refresh` to re-pull every payload.
+# The fallback cron runs 12 minutes after cron-hub's minute so the guard sees its dispatch first.
 on:
   push:
     branches: [main]
     paths-ignore: ['workers/live-hub/**', 'docs/**', 'Docs/**', '**/*.md']
   schedule:
-    - cron: '30 11 * * *'   # daily safety net at 11:30 UTC
+    - cron: '42 11 * * *'  # fallback; skipped when a run covered the last 6 h
   workflow_dispatch:
     inputs:
       full_refresh:
@@ -36,13 +38,23 @@ on:
 
 permissions:
   contents: read
+  actions: read   # the schedule guard reads this workflow's recent runs
 
 concurrency:
   group: app-deploy
   cancel-in-progress: false
 
 jobs:
+  # Fallback cron only: skip when cron-hub's dispatch (or any non-schedule
+  # run) already covered the slot. Reads the Actions API, never the DB.
+  guard:
+    if: github.event_name == 'schedule'
+    uses: ./.github/workflows/schedule-guard.yml
+    with: { workflow: deploy-app.yml, hours: 6 }
+
   deploy:
+    needs: guard
+    if: ${{ !cancelled() && needs.guard.outputs.skip != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:

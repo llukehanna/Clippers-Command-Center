@@ -3,7 +3,8 @@ name: Keepalive
 # GitHub disables scheduled workflows after 60 days without repository
 # activity (they were all found in state disabled_inactivity). Re-enabling
 # them through the API resets that timer, so this runs monthly and enables
-# every workflow in the repo, itself included.
+# every scheduled workflow, itself included, plus every workflow cron-hub
+# dispatches (a disabled workflow rejects dispatches; sync-media has no cron).
 
 on:
   schedule:
@@ -25,7 +26,7 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          for wf in keepalive.yml game-night.yml post-game.yml sync-odds.yml sync-schedule.yml sync-media.yml; do
+          for wf in keepalive.yml game-night.yml post-game.yml sync-odds.yml sync-schedule.yml sync-media.yml sync-franchise-moves.yml sync-franchise-contracts.yml deploy-app.yml; do
             gh api -X PUT "repos/${REPO}/actions/workflows/${wf}/enable"
             echo "enabled ${wf}"
           done
