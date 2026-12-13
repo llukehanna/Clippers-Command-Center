@@ -35,4 +35,11 @@ describe('workflow invariants', () => {
     const keep = wf('keepalive.yml');
     for (const f of readdirSync(dir).filter((f) => /^\s*schedule:/m.test(wf(f)))) expect(keep).toContain(f);
   });
+  it('keepalive re-enables every workflow cron-hub dispatches (a disabled workflow rejects dispatches)', () => {
+    const list = wf('keepalive.yml').match(/for wf in ([^;]+); do/)?.[1].split(/\s+/) ?? [];
+    for (const f of [
+      'sync-media.yml', 'sync-odds.yml', 'sync-schedule.yml', 'sync-franchise-moves.yml',
+      'sync-franchise-contracts.yml', 'post-game.yml', 'deploy-app.yml', 'game-night.yml',
+    ]) expect(list).toContain(f);
+  });
 });
