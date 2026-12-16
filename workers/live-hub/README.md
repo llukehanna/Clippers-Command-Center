@@ -21,6 +21,8 @@ Admin (bearer `LIVE_ARM_SECRET`):
 
 ```bash
 curl -H "Authorization: Bearer $LIVE_ARM_SECRET" https://live.lukeghanna.com/poller/status
+# Check GH_DISPATCH_TOKEN (starts a pregame insights refresh, game-night.yml mode=pregame):
+curl -X POST -H "Authorization: Bearer $LIVE_ARM_SECRET" https://live.lukeghanna.com/poller/test-dispatch
 curl -X POST -H "Authorization: Bearer $LIVE_ARM_SECRET" https://live.lukeghanna.com/poller/stop
 # Shadow run of one all_games row (polls and publishes to room 90<gameId>, writes nothing, dispatches nothing):
 curl -X POST -H "Authorization: Bearer $LIVE_ARM_SECRET" "https://live.lukeghanna.com/poller/start?game=<all_games.game_id>&shadow=1"

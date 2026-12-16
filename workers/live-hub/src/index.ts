@@ -8,7 +8,7 @@
 import { WorkerEntrypoint } from 'cloudflare:workers';
 import { GameRoom, isWebSocketUpgrade } from './game-room';
 import { gameKey } from './keys';
-import { LEAD_MINUTES, LivePoller } from './live-poller';
+import { dispatchWorkflow, LEAD_MINUTES, LivePoller } from './live-poller';
 import { espnRulesOutGame, fetchJsonStrict } from '../../../scripts/lib/espn-gate';
 
 export { GameRoom, LivePoller, gameKey };
@@ -79,7 +79,8 @@ export default {
       return Response.json(await arm(env));
     }
 
-    // Admin: GET /poller/status, POST /poller/stop, POST /poller/start?game=<row id>&shadow=1.
+    // Admin: GET /poller/status, POST /poller/stop, POST /poller/start?game=<row id>&shadow=1,
+    // POST /poller/test-dispatch.
     // ?object=shadow addresses the shadow instance (start with shadow=1 uses it).
     if (route === 'poller') {
       if (!authorized(request, env.LIVE_ARM_SECRET)) return new Response('unauthorized', { status: 401 });
@@ -87,6 +88,10 @@ export default {
       const poller = env.LIVE_POLLER.getByName(shadow ? 'shadow' : 'lac');
       if (id === 'status' && request.method === 'GET') return Response.json(await poller.status());
       if (id === 'stop' && request.method === 'POST') return Response.json(await poller.stop());
+      // Checks GH_DISPATCH_TOKEN end to end by starting a pregame insights refresh (harmless, ~2 min).
+      if (id === 'test-dispatch' && request.method === 'POST') {
+        return Response.json(await dispatchWorkflow(env, 'game-night.yml', { mode: 'pregame' }));
+      }
       if (id === 'start' && request.method === 'POST') {
         const game = url.searchParams.get('game') ?? '';
         if (!/^\d{1,12}$/.test(game)) return new Response('bad game', { status: 400 });
