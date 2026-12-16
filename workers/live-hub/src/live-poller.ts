@@ -45,6 +45,15 @@ export const ERROR_RETRY_MS = 15_000;
 export const DISPATCH_RETRY_MS = 60_000;
 export const DISPATCH_MAX_ATTEMPTS = 30;
 const HUB_FLUSH_MS = 3_000;
+/**
+ * An idle object hibernates after ~10 s and loses the in-memory poller (seen
+ * on 30 s pregame/halftime gaps: every alarm rebuilt it, re-reading Neon). A
+ * pending timer makes it non-hibernatable, so while a game is armed for
+ * polling one spans the gap to the next alarm (billed as duration, budgeted).
+ */
+const KEEP_WARM_SLACK_MS = 5_000;
+/** Longer gaps (before tip − 10 min) may hibernate: nothing is in memory yet. */
+const KEEP_WARM_MAX_MS = 2 * 60_000;
 /** Connection kept between alarms (ticks are at most ~60 s apart). */
 const DB_IDLE_TIMEOUT_S = 120;
 
@@ -144,6 +153,7 @@ const log = (msg: string) => console.log(`[poller] ${msg}`);
 export class LivePoller extends DurableObject<Env> {
   private run: Runtime | null = null;
   private last: TickSummary | null = null;
+  private keepWarm: ReturnType<typeof setTimeout> | null = null;
 
   private newSql(): Sql {
     return postgres(this.env.HYPERDRIVE_LIVE.connectionString, {
@@ -261,6 +271,12 @@ export class LivePoller extends DurableObject<Env> {
       soonest(Date.now() + ERROR_RETRY_MS);
     }
     if (next !== null) await this.ctx.storage.setAlarm(next);
+    if (this.keepWarm !== null) clearTimeout(this.keepWarm);
+    this.keepWarm = null;
+    const gap = next === null ? null : (next as number) - Date.now();
+    if (this.run && gap !== null && gap <= KEEP_WARM_MAX_MS) {
+      this.keepWarm = setTimeout(() => (this.keepWarm = null), gap + KEEP_WARM_SLACK_MS);
+    }
   }
 
   /** A pending GitHub dispatch; returns when to retry, or null when none is left. */
