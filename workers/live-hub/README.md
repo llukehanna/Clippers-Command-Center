@@ -42,6 +42,7 @@ Limits checked against the Cloudflare docs on 2026-12-16 (Workers Free, Durable 
 | Subrequests, 50 per invocation | ≤ 5 per tick (ESPN summary, scoreboard once a minute, 3 queries, publish) | |
 | Hyperdrive queries, 100k/day | ~3 per saved state (live_state, all_games, app_kv) ≈ 6k + setup | the app's `/api/live` uses the same quota |
 | Neon, 100 CU-h/month | unchanged: compute is awake during the game either way, ~3 h × 0.25 CU ≈ 0.75 CU-h per game, ~11 CU-h/month | the poller writes no more often than the runner did; idle hours never touch Neon (ESPN gate) |
+| Workers Logs, 0.5 GB/day ingestion | ~5k invocation events + a few log lines per game, ~10 MB | the poller logs only arming, every 100th save, final and errors |
 | GitHub Actions minutes | ~2 (pregame) + post-game per game; game night itself 0 | was ~1,700 min/day of runners sleeping |
 
 
