@@ -5,12 +5,30 @@
 // game-night runner, the app's /api/cron/poll-live). Routing, auth and origin
 // checks live here; each game's state and sockets live in a GameRoom.
 
+import { WorkerEntrypoint } from 'cloudflare:workers';
 import { GameRoom, isWebSocketUpgrade } from './game-room';
 import { gameKey } from './keys';
 import { LEAD_MINUTES, LivePoller } from './live-poller';
 import { espnRulesOutGame, fetchJsonStrict } from '../../../scripts/lib/espn-gate';
 
 export { GameRoom, LivePoller, gameKey };
+
+/** ESPN first: a day with no Clippers game near never wakes the poller object or the database. */
+async function arm(env: Env): Promise<unknown> {
+  if (await espnRulesOutGame(Date.now(), LEAD_MINUTES, fetchJsonStrict)) return { state: 'no-game' };
+  return env.LIVE_POLLER.getByName('lac').arm();
+}
+
+/**
+ * cron-hub's service-job contract (RPC through a service binding, no secret,
+ * no hostname). Ready for when cron-hub binds this Worker; until then its
+ * ccc-game-night job POSTs /arm.
+ */
+export class CronHub extends WorkerEntrypoint<Env> {
+  async run(_event: { scheduledTime: number; cron: string; job: string }): Promise<unknown> {
+    return arm(this.env);
+  }
+}
 
 const MAX_BODY_BYTES = 512 * 1024;
 const NBA_PROBE_URL = 'https://cdn.nba.com/static/json/liveData/scoreboard/todaysScoreboard_00.json';
@@ -55,12 +73,10 @@ export default {
       return probeNba();
     }
 
-    // cron-hub, hourly in game hours. ESPN first: a day with no Clippers game
-    // near never wakes the poller object or the database.
+    // cron-hub, hourly in game hours.
     if (route === 'arm' && request.method === 'POST') {
       if (!authorized(request, env.LIVE_ARM_SECRET)) return new Response('unauthorized', { status: 401 });
-      if (await espnRulesOutGame(Date.now(), LEAD_MINUTES, fetchJsonStrict)) return Response.json({ state: 'no-game' });
-      return Response.json(await env.LIVE_POLLER.getByName('lac').arm());
+      return Response.json(await arm(env));
     }
 
     // Admin: GET /poller/status, POST /poller/stop, POST /poller/start?game=<row id>&shadow=1.
