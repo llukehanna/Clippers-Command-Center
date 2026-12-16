@@ -1,41 +1,42 @@
 name: Game Night (live)
 
-# Hourly launcher for scripts/game-night.ts. With no Clippers game tipping in
-# the next 5 hours it exits in seconds. Otherwise it sleeps until just before
-# tip (GitHub drops many scheduled runs, so the first one that fires holds on),
-# then polls with the adaptive cadence (2-30 s by game phase,
-# scripts/lib/live-cadence.ts), writing live_state on every change, and
-# finalizes the game when it goes Final.
+# Live polling runs on Cloudflare (workers/live-hub, the LivePoller Durable
+# Object, armed hourly by cron-hub), so this workflow has no schedule. It runs
+# only when dispatched:
 #
-# Hours cover NBA tip times in US Eastern/Pacific (noon ET through late West
-# Coast overtime): 15:00–23:59 and 00:00–05:59 UTC.
-#
-# cron-hub also dispatches the hourly restart check (job `ccc-game-night`,
-# `20 0-5,15-23 * * *`) because GitHub drops most scheduled runs; these crons
-# stay unguarded since duplicates are harmless. A restart that arrives while a
-# chain run is active waits in the concurrency group and is replaced by, or
-# replaces, the chain's own successor (same main ref, no inputs), so at most
-# one runner runs and one waits.
+# - mode=pregame: the live hub dispatches it at tip − 75 min to refresh pregame
+#   insights (fresher line, injuries). Takes ~2 minutes.
+# - mode=live (default): the manual fallback poller, scripts/game-night.ts.
+#   Use it only when the Cloudflare poller is down for a game, and stop that
+#   first (POST https://live.lukeghanna.com/poller/stop) so the two don't both
+#   write live_state. With no Clippers game within 5 hours it exits at once;
+#   otherwise it sleeps until just before tip, polls, finalizes at the buzzer
+#   and dispatches post-game. It re-dispatches itself only mid-game (time limit
+#   or new runner code on main), never to wait for the next game.
 on:
-  schedule:
-    - cron: '20 15-23 * * *'
-    - cron: '20 0-5 * * *'
   workflow_dispatch:
+    inputs:
+      mode:
+        description: 'live (fallback poller) or pregame (pregame insights only)'
+        required: false
+        default: 'live'
+        type: choice
+        options: [live, pregame]
 
 permissions:
   contents: read
   actions: write # dispatch a successor run (time limit mid-game) and post-game after a final
 
-# One runner at a time; a launch that fires mid-game waits, then finds the game
-# final (or still live, and continues it).
+# One runner per mode at a time; a fallback launch that fires mid-game waits,
+# then finds the game final (or still live, and continues it).
 concurrency:
-  group: game-night
+  group: game-night-${{ inputs.mode || 'live' }}
   cancel-in-progress: false
 
 jobs:
   game-night:
     runs-on: ubuntu-latest
-    timeout-minutes: 350
+    timeout-minutes: ${{ inputs.mode == 'pregame' && 15 || 350 }}
 
     steps:
       - uses: actions/checkout@v5
@@ -54,6 +55,7 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           LIVE_HUB_URL: ${{ vars.LIVE_HUB_URL }}
           LIVE_HUB_SECRET: ${{ secrets.LIVE_HUB_SECRET }}
+          GAME_NIGHT_MODE: ${{ inputs.mode || 'live' }}
 
       # Stats, insights and the league sync minutes after the buzzer instead
       # of whenever GitHub gets to post-game's nightly cron.

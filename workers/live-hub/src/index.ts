@@ -1,11 +1,16 @@
 // workers/live-hub/src/index.ts
-// Live v2 push hub (spec §6.1): the game-night runner POSTs live state here;
-// fans' browsers hold a WebSocket per game. Routing, auth and origin checks
-// live here; each game's state and sockets live in a GameRoom Durable Object.
+// Live v2 push hub (spec §6.1): fans' browsers hold a WebSocket per game, fed
+// by the live poller (a LivePoller Durable Object in this Worker, armed hourly
+// by cron-hub through POST /arm) or by an external publisher (the manual
+// game-night runner, the app's /api/cron/poll-live). Routing, auth and origin
+// checks live here; each game's state and sockets live in a GameRoom.
 
 import { GameRoom, isWebSocketUpgrade } from './game-room';
+import { gameKey } from './keys';
+import { LEAD_MINUTES, LivePoller } from './live-poller';
+import { espnRulesOutGame, fetchJsonStrict } from '../../../scripts/lib/espn-gate';
 
-export { GameRoom };
+export { GameRoom, LivePoller, gameKey };
 
 const MAX_BODY_BYTES = 512 * 1024;
 const NBA_PROBE_URL = 'https://cdn.nba.com/static/json/liveData/scoreboard/todaysScoreboard_00.json';
@@ -15,13 +20,6 @@ const NBA_HEADERS = {
   'User-Agent':
     'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
 };
-
-/** "0022600093" and "22600093" name the same room. */
-export function gameKey(raw: string): string | null {
-  if (!/^\d{1,12}$/.test(raw)) return null;
-  const n = Number(raw);
-  return n > 0 ? String(n) : null;
-}
 
 export function isAllowedOrigin(origin: string | null, allowed: string): boolean {
   if (!origin) return false;
@@ -55,6 +53,30 @@ export default {
     if (route === 'probe' && id === 'nba' && request.method === 'GET') {
       if (!authorized(request, env.LIVE_HUB_SECRET)) return new Response('unauthorized', { status: 401 });
       return probeNba();
+    }
+
+    // cron-hub, hourly in game hours. ESPN first: a day with no Clippers game
+    // near never wakes the poller object or the database.
+    if (route === 'arm' && request.method === 'POST') {
+      if (!authorized(request, env.LIVE_ARM_SECRET)) return new Response('unauthorized', { status: 401 });
+      if (await espnRulesOutGame(Date.now(), LEAD_MINUTES, fetchJsonStrict)) return Response.json({ state: 'no-game' });
+      return Response.json(await env.LIVE_POLLER.getByName('lac').arm());
+    }
+
+    // Admin: GET /poller/status, POST /poller/stop, POST /poller/start?game=<row id>&shadow=1.
+    // ?object=shadow addresses the shadow instance (start with shadow=1 uses it).
+    if (route === 'poller') {
+      if (!authorized(request, env.LIVE_ARM_SECRET)) return new Response('unauthorized', { status: 401 });
+      const shadow = url.searchParams.get('shadow') === '1' || url.searchParams.get('object') === 'shadow';
+      const poller = env.LIVE_POLLER.getByName(shadow ? 'shadow' : 'lac');
+      if (id === 'status' && request.method === 'GET') return Response.json(await poller.status());
+      if (id === 'stop' && request.method === 'POST') return Response.json(await poller.stop());
+      if (id === 'start' && request.method === 'POST') {
+        const game = url.searchParams.get('game') ?? '';
+        if (!/^\d{1,12}$/.test(game)) return new Response('bad game', { status: 400 });
+        return Response.json(await poller.start({ gameDbId: game, shadow }));
+      }
+      return new Response('not found', { status: 404 });
     }
 
     if (route === 'publish' && request.method === 'POST') {

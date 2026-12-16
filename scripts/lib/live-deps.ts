@@ -104,8 +104,16 @@ export function espnFeedsWith(load: () => Promise<EspnGameContext>, nbaGameId: s
   const ok = <T>(body: T): CondResult<T> =>
     ({ status: 200, body, validators: {}, freshness: { maxAgeMs: ESPN_MIN_INTERVAL_MS, ageMs: 0 } });
 
+  // fetchPbp and fetchBox share one summary per tick: convert its plays once
+  // (CPU matters on the Workers poller's 10 ms budget).
+  const converted = new WeakMap<EspnSummaryJson, ReturnType<typeof toActions>>();
   async function actionsOf(json: EspnSummaryJson) {
-    return toActions(json, (await ctx()).resolve, athleteNames(json));
+    let actions = converted.get(json);
+    if (!actions) {
+      actions = toActions(json, (await ctx()).resolve, athleteNames(json));
+      converted.set(json, actions);
+    }
+    return actions;
   }
 
   return {

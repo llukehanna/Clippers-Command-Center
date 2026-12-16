@@ -1,21 +1,22 @@
 // scripts/game-night.ts
-// Game-night live runner, launched hourly by .github/workflows/game-night.yml.
+// Game-night runner on GitHub Actions (.github/workflows/game-night.yml), now
+// a manual fallback and the pregame refresh. Live polling normally runs on
+// Cloudflare: the ccc-live-hub Worker's LivePoller Durable Object
+// (workers/live-hub/src/live-poller.ts), armed hourly by cron-hub, polls with
+// the same poller and dispatches post-game.yml at the buzzer. Don't run the
+// fallback while the Cloudflare poller is tracking the same game: both would
+// write live_state (stop it first: POST /poller/stop on the live hub).
 //
-// 0. Runs form a chain (scripts/lib/runner-chain.ts): GitHub runs only ~2–3
-//    of the 15 hourly launches a day, so every run ends by dispatching its
-//    successor (workflow_dispatch, which GitHub doesn't drop) — after the
-//    game, or near its time limit while idle — and some run is always
-//    waiting. The hourly cron only restarts a broken chain.
+// GAME_NIGHT_MODE=pregame (dispatched by the live hub at tip − 75 min): writes
+// pregame insights for the next game (fresher line, injuries) and exits.
+//
+// Live mode (the default; manual dispatch only):
 // 1. Looks for a Clippers game that isn't final and tips within the next
-//    LEAD_MINUTES (or tipped in the last 4 hours), asking ESPN first so idle
-//    checks never wake the database. None → re-checks hourly until near the
-//    time limit, then hands off. A run that wouldn't have a whole game's time
-//    left at tip hands off 40 min before tip instead of mid-game.
+//    LEAD_MINUTES (or tipped in the last 4 hours), asking ESPN first so a
+//    launch with no game near never wakes the database. None → exits.
 //    Pregame insights are written at start (not for preseason games, nor after
-//    tip) and again at tip − 75 min.
-//    The lead is long because GitHub drops scheduled runs at busy times —
-//    whole evenings of the hourly cron have gone missing — so any launch that
-//    does fire in the hours before tip catches the game and sleeps until then.
+//    tip) and again at tip − 75 min. A run that wouldn't have a whole game's
+//    time left at tip hands off 40 min before tip instead of mid-game.
 // 2. Sleeps until ~10 minutes before tip, then polls with the adaptive cadence
 //    in scripts/lib/live-cadence.ts (2–30 s by game phase) via
 //    scripts/lib/live-poller.ts, writing live_state on every change.
@@ -24,19 +25,14 @@
 //    provisionally, while the NBA refuses its box score — the nightly league
 //    sync swaps in the NBA's), ingests the play-by-play, writes postgame
 //    insights for the game and refreshes pregame insights for the next one
-//    (scripts/lib/insights/engine/hooks.ts), asks the workflow to start the post-game pipeline
-//    (league sync, stats, insights — postgame=true in $GITHUB_OUTPUT; its
-//    nightly cron runs hours late) and exits. Preseason games (all_games.is_preseason)
-//    are polled the same way but never finalized: they don't count anywhere.
+//    (scripts/lib/insights/engine/hooks.ts), asks the workflow to start the
+//    post-game pipeline (postgame=true in $GITHUB_OUTPUT) and exits.
+//    Preseason games are polled the same way but never finalized.
 //
-// Overlapping hourly launches are serialized by the workflow's concurrency
-// group, so a later launch just finds the game already final and exits. A run
-// that hits its time limit mid-game asks the workflow for a successor
-// (continue=true in $GITHUB_OUTPUT) rather than trusting the next hourly cron.
-// So does a run that sees new runner code on main (mainHasNewRunnerCode, checked
-// every 2 minutes while sleeping and polling), so a fix merged during a game
-// reaches it within minutes — mid-game at the next break in play
-// (handOffMomentOk), since the successor takes ~45 s to boot.
+// A run that hits its time limit mid-game asks the workflow for a successor
+// (continue=true in $GITHUB_OUTPUT). So does a run that sees new runner code on
+// main (mainHasNewRunnerCode, checked every 2 minutes while sleeping and
+// polling) — mid-game at the next break in play (handOffMomentOk).
 
 import { execFile } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
@@ -44,7 +40,7 @@ import { appendFileSync } from 'node:fs';
 import { sql } from './lib/db.js';
 import { findLiveCandidates, type LiveCandidate } from './lib/live-cycle.js';
 import { espnRulesOutGame, fetchJsonStrict } from './lib/espn-gate.js';
-import { idleSleepMs, preTipHandoffAt } from './lib/runner-chain.js';
+import { preTipHandoffAt } from './lib/runner-chain.js';
 import { createPoller } from './lib/live-poller.js';
 import { nbaPollerDeps } from './lib/live-deps.js';
 import type { Publisher } from './lib/live-publish.js';
@@ -155,30 +151,16 @@ async function findGame(): Promise<LiveCandidate | null> {
   return candidate ?? null;
 }
 
-/** Sleeps `ms`, checking for new runner code on main; true when this run handed off. */
-async function sleepWatchingMain(ms: number): Promise<boolean> {
-  for (let end = Date.now() + ms, left = ms; left > 0; left = end - Date.now()) {
-    await sleep(Math.min(left, CODE_CHECK_MS));
-    if (await handOffIfMainMoved()) return true;
-  }
-  return false;
-}
-
 async function main(): Promise<void> {
-  // Wait here until a game enters the window, re-checking hourly; near the
-  // time limit, hand off to a successor so some run is always waiting
-  // (scripts/lib/runner-chain.ts — GitHub drops most scheduled launches).
-  let candidate = await findGame();
-  while (!candidate) {
-    const ms = idleSleepMs(startedAt, MAX_RUNTIME_MS, Date.now());
-    if (ms === null) {
-      console.log('[game-night] No Clippers game near; handing the watch to a successor run.');
-      requestSuccessor();
-      return;
-    }
-    console.log(`[game-night] No Clippers game in the window; checking again in ${Math.round(ms / 60_000)} min.`);
-    if (await sleepWatchingMain(ms)) return;
-    candidate = await findGame();
+  const candidate = await findGame();
+  if (!candidate) {
+    console.log('[game-night] No Clippers game in the window; nothing to do.');
+    return;
+  }
+  if (process.env.GAME_NIGHT_MODE === 'pregame') {
+    const tip = candidate.start_time_utc ? new Date(candidate.start_time_utc) : null;
+    if ((await runPregame(candidate, tip)) === null) console.log('[game-night] Pregame insights skipped (preseason or past tip).');
+    return;
   }
   const tip = candidate.start_time_utc ? new Date(candidate.start_time_utc) : null;
   console.log(
@@ -258,7 +240,6 @@ async function pollLoop(candidate: LiveCandidate, tip: Date | null): Promise<voi
       if (pastTip && Date.now() - notListedSince > NOT_LISTED_GIVE_UP_MS) {
         console.warn('[game-night] Game not on the scoreboard for 30 min after tip. Stopping.');
         await flushHub(deps.hub);
-        requestSuccessor(); // keep the chain going
         return;
       }
     } else if (r.status === 'ok') {
@@ -337,8 +318,6 @@ async function pollLoop(candidate: LiveCandidate, tip: Date | null): Promise<voi
           else console.log(`[game-night] ${title} insights: ${r.message}`);
         }
       }
-      // Keep the chain going: a successor waits for the next game.
-      requestSuccessor();
       return;
     }
 

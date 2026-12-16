@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GAME_BUDGET_MS, HANDOFF_BEFORE_TIP_MS, IDLE_CHECK_MS, MIN_LIFETIME_MS, PRE_TIP_MS, idleSleepMs, preTipHandoffAt } from './runner-chain';
+import { GAME_BUDGET_MS, HANDOFF_BEFORE_TIP_MS, MIN_LIFETIME_MS, PRE_TIP_MS, preTipHandoffAt } from './runner-chain';
 
 const MIN = 60_000;
 const MAX = 330 * MIN; // the workflow's run budget
@@ -25,23 +25,5 @@ describe('preTipHandoffAt', () => {
     expect(preTipHandoffAt(started, MAX, tip)).toBeNull();
     // a run with a tiny budget and an imminent tip still lives MIN_LIFETIME_MS
     expect(preTipHandoffAt(started, 30 * MIN, started + 30 * MIN)).toBe(started + MIN_LIFETIME_MS);
-  });
-});
-
-describe('idleSleepMs', () => {
-  it('re-checks hourly while there is time', () => {
-    expect(idleSleepMs(0, MAX, 0)).toBe(IDLE_CHECK_MS);
-  });
-
-  it('shortens the last sleep to land just before the time limit, then hands off', () => {
-    const handOffAt = MAX - 10 * MIN;
-    expect(idleSleepMs(0, MAX, handOffAt - 15 * MIN)).toBe(15 * MIN);
-    expect(idleSleepMs(0, MAX, handOffAt)).toBeNull();
-    expect(idleSleepMs(0, MAX, MAX)).toBeNull();
-  });
-
-  it('never hands off before its minimum lifetime, even with a tiny budget', () => {
-    expect(idleSleepMs(0, 5 * MIN, 0)).toBe(MIN_LIFETIME_MS);
-    expect(idleSleepMs(0, 5 * MIN, MIN_LIFETIME_MS)).toBeNull();
   });
 });
