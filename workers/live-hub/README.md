@@ -44,10 +44,10 @@ Limits checked against the Cloudflare docs on 2026-12-16 (Workers Free, Durable 
 
 | Limit (free plan) | Poller use per game day | Notes |
 | --- | --- | --- |
-| Workers requests, 100k/day account-wide | ~15 `/arm` + ~2.6k alarm and publish invocations if they count here too | Account peak ~37k/day before this; ≤ 41k with it |
-| Durable Object requests, 100k/day | ~2.5k alarms + ~2k GameRoom publishes + fan sockets | ~5k |
+| Workers requests, 100k/day account-wide | ~15 `/arm` + ~4k alarm and publish invocations if they count here too | Account peak ~37k/day before this; ≤ 41k with it |
+| Durable Object requests, 100k/day | ~20 alarms/min in live play (measured), 1–2/min in breaks: ~3.5k alarms + ~0.5k GameRoom publishes + fan sockets | ~5k |
 | Durable Object duration, 13,000 GB-s/day | object in memory tip − 10 min → final, ~3 h × 0.125 GB ≈ 1,350 GB-s | GameRoom sockets hibernate (free) |
-| CPU, 10 ms per invocation | warm tick a few ms (full-game ESPN summary parse ~1–3 ms); cold first tick ~75–110 ms | measured: Cloudflare returned `ok` for the cold ticks; no `exceededCpu` |
+| CPU, 10 ms per invocation | measured on Cloudflare (Dec 16, two live games, warm): p50 2 ms, p99 9 ms, 1 of 203 alarms at 11 ms; cold start split over ~10 alarms of ≤ 8 ms plus one connect alarm | a changed ESPN summary is fetched, parsed (two halves), converted and built over five alarms; an unchanged one costs one. No `exceededCpu` outcome seen. Shadow runs log each alarm's stage; `wrangler tail --format json` gives its `cpuTime` |
 | Subrequests, 50 per invocation | ≤ 5 per tick (ESPN summary, scoreboard once a minute, 3 queries, publish) | |
 | Hyperdrive queries, 100k/day | ~3 per saved state (live_state, all_games, app_kv) ≈ 6k + setup | the app's `/api/live` uses the same quota |
 | Neon, 100 CU-h/month | unchanged: compute is awake during the game either way, ~3 h × 0.25 CU ≈ 0.75 CU-h per game, ~11 CU-h/month | the poller writes no more often than the runner did; idle hours never touch Neon (ESPN gate) |
