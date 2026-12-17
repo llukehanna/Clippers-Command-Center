@@ -66,6 +66,8 @@ export interface GameRecord {
   shadow: boolean;
   armedAt: number;
   pregameDone?: boolean;
+  /** A shadow run of a game not in all_games, from ESPN alone (no seq, no model inputs). */
+  espn?: { home: string; away: string; date: string };
 }
 
 interface DispatchTask {
@@ -209,6 +211,29 @@ export class LivePoller extends DurableObject<Env> {
       armedAt: now,
     };
     return this.store(game, now);
+  }
+
+  /**
+   * A shadow run of any ESPN game (not in all_games): polls, publishes to a
+   * shadow room and writes nothing. Measures the poller on nights the
+   * Clippers don't play.
+   */
+  async startEspn(opts: { eventId: string; home: string; away: string; date: string }): Promise<ArmResult> {
+    const now = Date.now();
+    await this.closeRun();
+    return this.store(
+      {
+        gameDbId: `espn-${opts.eventId}`,
+        nbaGameId: opts.eventId,
+        tipMs: null,
+        isPreseason: false,
+        shadow: true,
+        armedAt: now,
+        pregameDone: true,
+        espn: { home: opts.home, away: opts.away, date: opts.date },
+      },
+      now
+    );
   }
 
   /** Manual start for one game row (any team), e.g. a shadow run beside the runner. */
@@ -446,19 +471,20 @@ export class LivePoller extends DurableObject<Env> {
     if (!b) {
       await this.closeRun();
       const sql = this.newSql();
-      const seq = await loadLiveSeq(sql, game.gameDbId);
+      const seq = game.espn ? (await sql`SELECT 1`, 0) : await loadLiveSeq(sql, game.gameDbId);
       this.building = { gameDbId: game.gameDbId, sql, seq };
       return null;
     }
     if (b.model === undefined) {
-      b.model = await loadModelContext(b.sql, game.gameDbId).catch((err: unknown) => {
+      b.model = game.espn ? null : await loadModelContext(b.sql, game.gameDbId).catch((err: unknown) => {
         log(`model inputs unavailable, using defaults: ${(err as Error).message}`);
         return null;
       });
       return null;
     }
     if (!b.primed) {
-      b.espn ??= espnFeeds(b.sql, game.gameDbId, game.nbaGameId);
+      const known = game.espn && { home: game.espn.home, away: game.espn.away, game_date: game.espn.date };
+      b.espn ??= espnFeeds(b.sql, game.gameDbId, game.nbaGameId, Date.now, known || undefined);
       b.primed = await b.espn.prime();
       return null;
     }

@@ -5,7 +5,6 @@
 // If the scoreboard is ahead, use its data to avoid serving stale mid-game header
 // with a final status. Status is the max of both (ensures final from either).
 
-import { createHash } from 'node:crypto';
 import type { BoxscoreGame, BoxscoreTeam, PlayByPlayAction, ScoreboardGame } from '../../src/lib/types/live';
 import type { LivePhase, LivePlay, LiveStateDoc, LiveWinProb, WpCalibration } from '../../src/lib/types/live-state';
 import { DEFAULT_SIGMA, expectedLacMargin, PERIOD_SECS, winProbability } from '../../src/lib/live/win-prob';
@@ -227,12 +226,14 @@ export function buildLiveState(i: StateInputs): LiveStateBody {
 }
 
 /**
- * Content hash: changes when anything a fan would see changes, including the
+ * Content key: changes when anything a fan would see changes, including the
  * phase. An observed_at that is only the fetch time (the header is ahead of
  * play-by-play) isn't content: the saved doc keeps the first fetch's time.
+ * It is the comparable JSON itself, not a hash of it: only compared for
+ * equality, and hashing ~40 KB per build cost CPU on the Workers poller.
  */
 export function fingerprint(body: LiveStateBody): string {
   const observed_at = body.observed_at === body.fetched_at ? 'fetched' : body.observed_at;
   const comparable = { ...body, observed_at, fetched_at: '', cadence: { phase: body.cadence.phase, next_ms: 0 } };
-  return createHash('sha1').update(JSON.stringify(comparable)).digest('hex');
+  return JSON.stringify(comparable);
 }

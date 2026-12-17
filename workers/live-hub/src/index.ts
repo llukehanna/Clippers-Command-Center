@@ -80,17 +80,28 @@ export default {
     }
 
     // Admin: GET /poller/status, POST /poller/stop, POST /poller/start?game=<row id>&shadow=1,
-    // POST /poller/test-dispatch.
-    // ?object=shadow addresses the shadow instance (start with shadow=1 uses it).
+    // POST /poller/start?espn=<event>&home=&away=&date= (shadow), POST /poller/test-dispatch.
+    // ?object=shadow addresses the shadow instance (start with shadow=1 uses it), ?object=espn the
+    // ESPN-only one (start with espn=).
     if (route === 'poller') {
       if (!authorized(request, env.LIVE_ARM_SECRET)) return new Response('unauthorized', { status: 401 });
-      const shadow = url.searchParams.get('shadow') === '1' || url.searchParams.get('object') === 'shadow';
-      const poller = env.LIVE_POLLER.getByName(shadow ? 'shadow' : 'lac');
+      const object = url.searchParams.get('object');
+      const shadow = url.searchParams.get('shadow') === '1' || object === 'shadow';
+      const poller = env.LIVE_POLLER.getByName(object === 'espn' ? 'espn' : shadow ? 'shadow' : 'lac');
       if (id === 'status' && request.method === 'GET') return Response.json(await poller.status());
       if (id === 'stop' && request.method === 'POST') return Response.json(await poller.stop());
       // Checks GH_DISPATCH_TOKEN end to end by starting a pregame insights refresh (harmless, ~2 min).
       if (id === 'test-dispatch' && request.method === 'POST') {
         return Response.json(await dispatchWorkflow(env, 'game-night.yml', { mode: 'pregame' }));
+      }
+      // Shadow run of any ESPN game: ?espn=<event id>&home=<NBA tricode>&away=<tricode>&date=<ET YYYY-MM-DD>.
+      const espn = url.searchParams.get('espn');
+      if (id === 'start' && request.method === 'POST' && espn !== null) {
+        const [home, away, date] = ['home', 'away', 'date'].map((k) => url.searchParams.get(k) ?? '');
+        if (!/^\d{6,12}$/.test(espn) || !/^[A-Z]{3}$/.test(home) || !/^[A-Z]{3}$/.test(away) || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+          return new Response('bad espn game', { status: 400 });
+        }
+        return Response.json(await env.LIVE_POLLER.getByName('espn').startEspn({ eventId: espn, home, away, date }));
       }
       if (id === 'start' && request.method === 'POST') {
         const game = url.searchParams.get('game') ?? '';

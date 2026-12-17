@@ -72,10 +72,12 @@ const NAME_SLICE = 1_000;
  * queries, then indexes the players' names a slice per call, and resolves
  * true when done; load() finishes whatever is left.
  */
-function espnContextSteps(sql: Sql, gameDbId: string) {
-  let loaded: { game: { home: string; away: string; game_date: string }; index: ReturnType<typeof nameIndex> } | null = null;
+type ContextGame = { home: string; away: string; game_date: string };
+
+function espnContextSteps(sql: Sql, gameDbId: string, known?: ContextGame) {
+  let loaded: { game: ContextGame; index: ReturnType<typeof nameIndex> } | null = null;
   async function query() {
-    const [game] = await sql<{ home: string; away: string; game_date: string }[]>`
+    const [game] = known ? [known] : await sql<ContextGame[]>`
       SELECT h.abbreviation AS home, a.abbreviation AS away, g.game_date::text AS game_date
       FROM all_games g
       JOIN teams h ON h.team_id = g.home_team_id
@@ -115,8 +117,9 @@ function espnContextSteps(sql: Sql, gameDbId: string) {
 export type PrefetchStep = 'scoreboard' | 'fetched' | 'parsing' | 'parsed' | 'ready' | null;
 export type EspnFeeds = Feeds & { prime(): Promise<boolean>; prefetch(): Promise<PrefetchStep> };
 
-export function espnFeeds(sql: Sql, gameDbId: string, nbaGameId: string, now: () => number = Date.now): EspnFeeds {
-  const context = espnContextSteps(sql, gameDbId);
+/** known: the game's teams (NBA tricodes) and US Eastern date, for a game not in all_games (shadow runs). */
+export function espnFeeds(sql: Sql, gameDbId: string, nbaGameId: string, now: () => number = Date.now, known?: ContextGame): EspnFeeds {
+  const context = espnContextSteps(sql, gameDbId, known);
   return espnFeedsWith(context.load, nbaGameId, now, context.step);
 }
 

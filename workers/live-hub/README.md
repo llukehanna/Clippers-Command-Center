@@ -29,7 +29,12 @@ curl -X POST -H "Authorization: Bearer $LIVE_ARM_SECRET" https://live.lukeghanna
 # Shadow run of one all_games row (polls and publishes to room 90<gameId>, writes nothing, dispatches nothing):
 curl -X POST -H "Authorization: Bearer $LIVE_ARM_SECRET" "https://live.lukeghanna.com/poller/start?game=<all_games.game_id>&shadow=1"
 curl -H "Authorization: Bearer $LIVE_ARM_SECRET" "https://live.lukeghanna.com/poller/status?object=shadow"
+# Shadow run of any game from ESPN alone (no all_games row; NBA tricodes, US Eastern date), to measure CPU on nights without a Clippers game:
+curl -X POST -H "Authorization: Bearer $LIVE_ARM_SECRET" "https://live.lukeghanna.com/poller/start?espn=<ESPN event id>&home=MIN&away=LAL&date=2026-12-16"
+curl -H "Authorization: Bearer $LIVE_ARM_SECRET" "https://live.lukeghanna.com/poller/status?object=espn"
 ```
+
+`npx wrangler tail ccc-live-hub --format json` shows each alarm's `cpuTime`; shadow runs log the prefetch stage of each alarm (`stage fetched`, `parsing`, `parsed`, `ready`, `scoreboard`).
 
 Fallback: if the poller is broken during a game, stop it (`/poller/stop`), then `gh workflow run game-night.yml --ref main` runs the old GitHub runner for that game.
 
