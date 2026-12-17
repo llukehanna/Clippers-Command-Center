@@ -175,6 +175,9 @@ export class LivePoller extends DurableObject<Env> {
       max: 1,
       idle_timeout: DB_IDLE_TIMEOUT_S,
       connect_timeout: 10,
+      // No array types are used; skips a pg_type query and its parse on every
+      // connect (CPU the cold start can't spare).
+      fetch_types: false,
     });
   }
 
