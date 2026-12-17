@@ -15,6 +15,7 @@ import {
   fetchEspnScoreboard,
   fetchEspnSummary,
   loadPersonIdResolver,
+  memoEspnGet,
   toActions,
   toBoxResponse,
   toBoxscore,
@@ -67,12 +68,15 @@ async function loadEspnContext(sql: Sql, gameDbId: string): Promise<EspnGameCont
   return { homeTricode: game.home, awayTricode: game.away, gameDate: game.game_date, resolve: await loadPersonIdResolver(sql) };
 }
 
-export function espnFeeds(sql: Sql, gameDbId: string, nbaGameId: string, now: () => number = Date.now): Feeds {
+/** ESPN feeds plus prime(): load the game context (players by name) ahead of the first fetch. */
+export type EspnFeeds = Feeds & { prime(): Promise<void> };
+
+export function espnFeeds(sql: Sql, gameDbId: string, nbaGameId: string, now: () => number = Date.now): EspnFeeds {
   return espnFeedsWith(() => loadEspnContext(sql, gameDbId), nbaGameId, now);
 }
 
 /** ESPN feeds for any game the context names (the dry run uses this for games not in all_games). */
-export function espnFeedsWith(load: () => Promise<EspnGameContext>, nbaGameId: string, now: () => number = Date.now): Feeds {
+export function espnFeedsWith(load: () => Promise<EspnGameContext>, nbaGameId: string, now: () => number = Date.now): EspnFeeds {
   let context: Promise<EspnGameContext> | null = null;
   const ctx = () => (context ??= load().catch((err) => {
     context = null; // retry next tick
@@ -80,23 +84,29 @@ export function espnFeedsWith(load: () => Promise<EspnGameContext>, nbaGameId: s
   }));
   let eventId: string | null = null;
   let summary: { at: number; json: EspnSummaryJson } | null = null;
+  // Unchanged bodies come back as the same objects, and every conversion
+  // below is cached per object, so an unchanged feed yields the same
+  // scoreboard, actions and box references (the poller then skips its rebuild).
+  const get = memoEspnGet();
+  const scoreboards = new WeakMap<object, ReturnType<typeof toScoreboard>>();
 
   async function fetchSb() {
     const c = await ctx();
-    const { scoreboard, match } = toScoreboard(await fetchEspnScoreboard(c.gameDate), {
-      nbaGameId,
-      homeTricode: c.homeTricode,
-      awayTricode: c.awayTricode,
-    });
-    if (match) eventId = match.espnEventId;
-    return scoreboard;
+    const json = await fetchEspnScoreboard(c.gameDate, get);
+    let converted = scoreboards.get(json);
+    if (!converted) {
+      converted = toScoreboard(json, { nbaGameId, homeTricode: c.homeTricode, awayTricode: c.awayTricode });
+      scoreboards.set(json, converted);
+    }
+    if (converted.match) eventId = converted.match.espnEventId;
+    return converted.scoreboard;
   }
 
   async function getSummary(): Promise<EspnSummaryJson> {
     if (!eventId) await fetchSb();
     if (!eventId) throw new Error('ESPN scoreboard has no matching game');
     if (summary && now() - summary.at < ESPN_SUMMARY_REUSE_MS) return summary.json;
-    const json = await fetchEspnSummary(eventId);
+    const json = await fetchEspnSummary(eventId, get);
     summary = { at: now(), json };
     return json;
   }
@@ -104,7 +114,7 @@ export function espnFeedsWith(load: () => Promise<EspnGameContext>, nbaGameId: s
   const ok = <T>(body: T): CondResult<T> =>
     ({ status: 200, body, validators: {}, freshness: { maxAgeMs: ESPN_MIN_INTERVAL_MS, ageMs: 0 } });
 
-  // fetchPbp and fetchBox share one summary per tick: convert its plays once
+  // fetchPbp and fetchBox share one summary per tick: convert it once
   // (CPU matters on the Workers poller's 10 ms budget).
   const converted = new WeakMap<EspnSummaryJson, ReturnType<typeof toActions>>();
   async function actionsOf(json: EspnSummaryJson) {
@@ -115,18 +125,31 @@ export function espnFeedsWith(load: () => Promise<EspnGameContext>, nbaGameId: s
     }
     return actions;
   }
+  const pbps = new WeakMap<EspnSummaryJson, ReturnType<typeof toPbpResponse>>();
+  const boxes = new WeakMap<EspnSummaryJson, ReturnType<typeof toBoxResponse>>();
 
   return {
+    prime: async () => void (await ctx()),
     fetchScoreboard: fetchSb,
     async fetchPbp() {
       const json = await getSummary();
-      return ok(toPbpResponse(nbaGameId, await actionsOf(json)));
+      let pbp = pbps.get(json);
+      if (!pbp) {
+        pbp = toPbpResponse(nbaGameId, await actionsOf(json));
+        pbps.set(json, pbp);
+      }
+      return ok(pbp);
     },
     async fetchBox() {
       const json = await getSummary();
-      const game = toBoxscore(json, nbaGameId, (await ctx()).resolve, await actionsOf(json));
-      if (!game) throw new Error('ESPN summary has no box score yet');
-      return ok(toBoxResponse(game));
+      let box = boxes.get(json);
+      if (!box) {
+        const game = toBoxscore(json, nbaGameId, (await ctx()).resolve, await actionsOf(json));
+        if (!game) throw new Error('ESPN summary has no box score yet');
+        box = toBoxResponse(game);
+        boxes.set(json, box);
+      }
+      return ok(box);
     },
   };
 }

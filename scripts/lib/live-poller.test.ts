@@ -300,4 +300,26 @@ describe('createPoller', () => {
     await poller.tick();
     expect(deps.saveMoment).toHaveBeenCalledTimes(2); // deduped after the successful save
   });
+
+  it('reuses the built state when the feeds return the same objects, and matches a full rebuild', async () => {
+    // Same objects every tick (as the ESPN feeds return for an unchanged body).
+    const same = harness();
+    const a = createPoller(GAME_ID, TIP, same.deps);
+    // Equal content, fresh objects every tick: always rebuilt.
+    const fresh = harness();
+    const clone = <T>(x: T): T => structuredClone(x);
+    fresh.deps.fetchScoreboard.mockImplementation(async () => clone(fresh.h.sb));
+    fresh.deps.fetchPbp.mockImplementation(async () => clone(fresh.h.pbp));
+    fresh.deps.fetchBox.mockImplementation(async () => clone(fresh.h.box));
+    const b = createPoller(GAME_ID, TIP, fresh.deps);
+    for (const step of [0, 3_000, 3_000, 16_000]) {
+      same.h.t += step;
+      fresh.h.t += step;
+      const [ra, rb] = [await a.tick(), await b.tick()];
+      expect(ra.saved).toBe(rb.saved);
+      expect(ra.doc).toEqual(rb.doc);
+    }
+    // Saved on the first tick and on the 15 s heartbeat only.
+    expect(same.deps.saveState).toHaveBeenCalledTimes(2);
+  });
 });

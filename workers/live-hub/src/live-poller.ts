@@ -23,7 +23,7 @@ import { DurableObject } from 'cloudflare:workers';
 import postgres from 'postgres';
 
 import { createPoller, type Poller, type PollerDeps } from '../../../scripts/lib/live-poller';
-import { espnFeeds, fallbackFeeds, nbaFeeds } from '../../../scripts/lib/live-deps';
+import { espnFeeds, fallbackFeeds, nbaFeeds, type EspnFeeds } from '../../../scripts/lib/live-deps';
 import { createPublisher, saveThenPublish, type Publisher } from '../../../scripts/lib/live-publish';
 import { loadLiveSeq, loadModelContext, saveLiveMoment, saveLiveState } from '../../../scripts/lib/live-store';
 import { findLiveCandidates } from '../../../scripts/lib/live-cycle';
@@ -152,6 +152,8 @@ const log = (msg: string) => console.log(`[poller] ${msg}`);
 
 export class LivePoller extends DurableObject<Env> {
   private run: Runtime | null = null;
+  /** A runtime under construction: the cold start is spread over alarms (CPU per invocation). */
+  private building: { gameDbId: string; sql: Sql; seq: number; model: Awaited<ReturnType<typeof loadModelContext>>; espn?: EspnFeeds } | null = null;
   private last: TickSummary | null = null;
   private keepWarm: ReturnType<typeof setTimeout> | null = null;
 
@@ -242,6 +244,7 @@ export class LivePoller extends DurableObject<Env> {
       alarm: await this.ctx.storage.getAlarm(),
       dispatch: (await this.ctx.storage.get<DispatchTask>('dispatch')) ?? null,
       inMemory: this.run !== null,
+      building: this.building !== null,
       saves: this.run?.saves ?? 0,
       last: this.last,
     };
@@ -274,7 +277,7 @@ export class LivePoller extends DurableObject<Env> {
     if (this.keepWarm !== null) clearTimeout(this.keepWarm);
     this.keepWarm = null;
     const gap = next === null ? null : (next as number) - Date.now();
-    if (this.run && gap !== null && gap <= KEEP_WARM_MAX_MS) {
+    if ((this.run || this.building) && gap !== null && gap <= KEEP_WARM_MAX_MS) {
       this.keepWarm = setTimeout(() => (this.keepWarm = null), gap + KEEP_WARM_SLACK_MS);
     }
   }
@@ -338,6 +341,7 @@ export class LivePoller extends DurableObject<Env> {
   /** One poller tick; returns the delay before the next, or null when the game is done. */
   private async tick(game: GameRecord, now: number): Promise<number | null> {
     const run = await this.runtime(game);
+    if (run === null) return 0; // another cold-start stage next alarm
     const r = await run.poller.tick();
     // The hub publish is fire-and-forget inside the poller; let it land before
     // the alarm returns (I/O wait, not CPU).
@@ -399,20 +403,38 @@ export class LivePoller extends DurableObject<Env> {
   }
 
   private async closeRun(): Promise<void> {
-    const run = this.run;
+    const sqls = [this.run?.sql, this.building?.sql].filter((x): x is Sql => x !== undefined);
     this.run = null;
-    if (run) await run.sql.end({ timeout: 5 }).catch(() => {});
+    this.building = null;
+    for (const sql of sqls) await sql.end({ timeout: 5 }).catch(() => {});
   }
 
-  private async runtime(game: GameRecord): Promise<Runtime> {
+  /**
+   * The in-memory poller, built in stages, one per alarm, so no invocation
+   * does the whole cold start: (1) connect, seq and model inputs; (2) the ESPN
+   * game context (players by name); (3) the first tick. Null while building.
+   */
+  private async runtime(game: GameRecord): Promise<Runtime | null> {
     if (this.run?.gameDbId === game.gameDbId) return this.run;
-    await this.closeRun();
-    const sql = this.newSql();
-    const initialSeq = await loadLiveSeq(sql, game.gameDbId);
-    const model = await loadModelContext(sql, game.gameDbId).catch((err: unknown) => {
-      log(`model inputs unavailable, using defaults: ${(err as Error).message}`);
+    const b = this.building?.gameDbId === game.gameDbId ? this.building : null;
+    if (!b) {
+      await this.closeRun();
+      const sql = this.newSql();
+      const seq = await loadLiveSeq(sql, game.gameDbId);
+      const model = await loadModelContext(sql, game.gameDbId).catch((err: unknown) => {
+        log(`model inputs unavailable, using defaults: ${(err as Error).message}`);
+        return null;
+      });
+      this.building = { gameDbId: game.gameDbId, sql, seq, model };
       return null;
-    });
+    }
+    if (!b.espn) {
+      b.espn = espnFeeds(b.sql, game.gameDbId, game.nbaGameId);
+      await b.espn.prime();
+      return null;
+    }
+    this.building = null;
+    const { sql, seq: initialSeq, model, espn } = b;
     const key = gameKey(game.nbaGameId);
     if (!key) throw new Error(`bad nba game id ${game.nbaGameId}`);
     const room = this.env.GAME_ROOM.getByName(game.shadow ? shadowRoomKey(key) : key);
@@ -426,7 +448,7 @@ export class LivePoller extends DurableObject<Env> {
     });
     // cdn.nba.com refuses every non-nba.com client (since Oct 2026): start on
     // ESPN unless LIVE_SOURCE=nba asks to try the CDN first.
-    const feeds = fallbackFeeds(nbaFeeds, espnFeeds(sql, game.gameDbId, game.nbaGameId), this.env.LIVE_SOURCE !== 'nba', log);
+    const feeds = fallbackFeeds(nbaFeeds, espn, this.env.LIVE_SOURCE !== 'nba', log);
     const deps: PollerDeps = {
       ...feeds,
       saveState: game.shadow

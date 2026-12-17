@@ -507,23 +507,47 @@ export function toBoxResponse(game: BoxscoreGame): NBABoxscoreResponse {
 
 // ── Fetch ────────────────────────────────────────────────────────────────────
 
-async function espnGet<T>(url: string): Promise<T> {
+async function espnText(url: string): Promise<string> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   try {
     const res = await fetch(url, { headers: { Accept: 'application/json' }, signal: controller.signal });
     if (!res.ok) throw new Error(`ESPN ${res.status}: ${new URL(url).pathname}`);
-    return (await res.json()) as T;
+    return await res.text();
   } finally {
     clearTimeout(timeout);
   }
 }
 
-/** gameDate is the game's US Eastern date, "YYYY-MM-DD". */
-export function fetchEspnScoreboard(gameDate: string): Promise<EspnScoreboardJson> {
-  return espnGet(`${ESPN_SITE}/scoreboard?dates=${gameDate.replaceAll('-', '')}`);
+export type EspnGet = <T>(url: string) => Promise<T>;
+
+async function espnGet<T>(url: string): Promise<T> {
+  return JSON.parse(await espnText(url)) as T;
 }
 
-export function fetchEspnSummary(eventId: string): Promise<EspnSummaryJson> {
-  return espnGet(`${ESPN_SITE}/summary?event=${encodeURIComponent(eventId)}`);
+/**
+ * An EspnGet that returns the previous parsed object (the same reference)
+ * when a URL's body is byte-for-byte unchanged. ESPN's CDN caches for ~9 s, so
+ * most 3 s live polls see the same bytes; the live poller then skips the
+ * parse and, seeing identical inputs, the state rebuild (live-poller.ts).
+ */
+export function memoEspnGet(): EspnGet {
+  const last = new Map<string, { text: string; value: unknown }>();
+  return async <T>(url: string): Promise<T> => {
+    const text = await espnText(url);
+    const prev = last.get(url);
+    if (prev && prev.text === text) return prev.value as T;
+    const value = JSON.parse(text) as unknown;
+    last.set(url, { text, value });
+    return value as T;
+  };
+}
+
+/** gameDate is the game's US Eastern date, "YYYY-MM-DD". */
+export function fetchEspnScoreboard(gameDate: string, get: EspnGet = espnGet): Promise<EspnScoreboardJson> {
+  return get(`${ESPN_SITE}/scoreboard?dates=${gameDate.replaceAll('-', '')}`);
+}
+
+export function fetchEspnSummary(eventId: string, get: EspnGet = espnGet): Promise<EspnSummaryJson> {
+  return get(`${ESPN_SITE}/summary?event=${encodeURIComponent(eventId)}`);
 }
