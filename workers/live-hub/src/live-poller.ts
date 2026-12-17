@@ -95,6 +95,9 @@ export type ArmResult =
 
 interface Runtime {
   gameDbId: string;
+  espn: EspnFeeds;
+  /** Set by an alarm that only fetched and converted a changed summary; the next alarm builds. */
+  prefetched: boolean;
   sql: Sql;
   poller: Poller;
   hub: Publisher;
@@ -342,6 +345,15 @@ export class LivePoller extends DurableObject<Env> {
   private async tick(game: GameRecord, now: number): Promise<number | null> {
     const run = await this.runtime(game);
     if (run === null) return 0; // another cold-start stage next alarm
+    // A changed ESPN summary is parsed and converted in one alarm and the state
+    // built, saved and published in the next (immediately after), so neither
+    // invocation does both halves of a tick. Unchanged polls stay one alarm.
+    const fetching = this.last?.phase != null && this.last.phase !== 'PREGAME' && this.last.phase !== 'FINAL';
+    if (fetching && !run.prefetched && (await run.espn.prefetch().catch(() => false))) {
+      run.prefetched = true;
+      return 0;
+    }
+    run.prefetched = false;
     const r = await run.poller.tick();
     // The hub publish is fire-and-forget inside the poller; let it land before
     // the alarm returns (I/O wait, not CPU).
@@ -460,7 +472,7 @@ export class LivePoller extends DurableObject<Env> {
     };
     const poller = createPoller(game.nbaGameId, game.tipMs, deps, initialSeq, model ?? undefined);
     log(`poller ready for game ${game.gameDbId} from seq ${initialSeq}${model ? '' : ' (default model)'}`);
-    this.run = { gameDbId: game.gameDbId, sql, poller, hub, finalAttempts: 0, notListedSince: null, saves: 0 };
+    this.run = { gameDbId: game.gameDbId, espn, sql, poller, hub, finalAttempts: 0, notListedSince: null, saves: 0, prefetched: false };
     return this.run;
   }
 }

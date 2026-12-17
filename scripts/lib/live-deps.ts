@@ -68,8 +68,14 @@ async function loadEspnContext(sql: Sql, gameDbId: string): Promise<EspnGameCont
   return { homeTricode: game.home, awayTricode: game.away, gameDate: game.game_date, resolve: await loadPersonIdResolver(sql) };
 }
 
-/** ESPN feeds plus prime(): load the game context (players by name) ahead of the first fetch. */
-export type EspnFeeds = Feeds & { prime(): Promise<void> };
+/**
+ * ESPN feeds plus two hooks for the Workers poller, which spreads CPU over
+ * invocations: prime() loads the game context (players by name) ahead of the
+ * first fetch; prefetch() fetches and converts the summary now, so the tick
+ * that follows (within ESPN_SUMMARY_REUSE_MS) only builds the state. It
+ * resolves true when the summary changed (and so the conversion ran).
+ */
+export type EspnFeeds = Feeds & { prime(): Promise<void>; prefetch(): Promise<boolean> };
 
 export function espnFeeds(sql: Sql, gameDbId: string, nbaGameId: string, now: () => number = Date.now): EspnFeeds {
   return espnFeedsWith(() => loadEspnContext(sql, gameDbId), nbaGameId, now);
@@ -130,6 +136,14 @@ export function espnFeedsWith(load: () => Promise<EspnGameContext>, nbaGameId: s
 
   return {
     prime: async () => void (await ctx()),
+    async prefetch() {
+      const before = summary?.json;
+      const json = await getSummary();
+      if (json === before) return false;
+      await this.fetchPbp(nbaGameId);
+      await this.fetchBox(nbaGameId).catch(() => {}); // no box yet: the tick retries it
+      return true;
+    },
     fetchScoreboard: fetchSb,
     async fetchPbp() {
       const json = await getSummary();
