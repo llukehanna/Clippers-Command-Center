@@ -5,14 +5,9 @@
   "compatibility_date": "2026-09-01",
   // postgres.js (the live poller's Neon client) needs the Node APIs.
   "compatibility_flags": ["nodejs_compat"],
-  // live.lukehanna.com is canonical (since 2026-12). live.lukeghanna.com stays
-  // attached and is never redirected: pages already open on the old site keep
-  // opening WebSockets there, cron-hub arms the poller there, and a WebSocket
-  // can't follow a redirect.
-  "routes": [
-    { "pattern": "live.lukehanna.com", "custom_domain": true },
-    { "pattern": "live.lukeghanna.com", "custom_domain": true }
-  ],
+  // live.lukehanna.com since 2026-12. The old live.lukeghanna.com was dropped
+  // once cron-hub and the site moved; every page on the old site now redirects.
+  "routes": [{ "pattern": "live.lukehanna.com", "custom_domain": true }],
   "durable_objects": {
     "bindings": [
       { "name": "GAME_ROOM", "class_name": "GameRoom" },
@@ -34,9 +29,8 @@
     }
   ],
   "vars": {
-    // Browsers allowed to open a socket: the site, its old origin (tabs left
-    // open from before the move), local dev.
-    "ALLOWED_ORIGINS": "https://clippers.lukehanna.com,https://clippers.lukeghanna.com,http://localhost:3000",
+    // Browsers allowed to open a socket: the site and local dev.
+    "ALLOWED_ORIGINS": "https://clippers.lukehanna.com,http://localhost:3000",
     // The poller dispatches post-game.yml (and the pregame refresh) here.
     // Secrets: LIVE_HUB_SECRET, LIVE_ARM_SECRET, GH_DISPATCH_TOKEN.
     "GH_REPO": "llukehanna/Clippers-Command-Center"

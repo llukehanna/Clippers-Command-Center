@@ -42,9 +42,9 @@ describe('helpers', () => {
 
   it('allows only listed origins', () => {
     expect(isAllowedOrigin('http://localhost:3000', env.ALLOWED_ORIGINS)).toBe(true);
-    // The site, and its pre-move origin (tabs still open from before 2026-12).
     expect(isAllowedOrigin('https://clippers.lukehanna.com', env.ALLOWED_ORIGINS)).toBe(true);
-    expect(isAllowedOrigin('https://clippers.lukeghanna.com', env.ALLOWED_ORIGINS)).toBe(true);
+    // The pre-move origin only redirects now, so it never opens a socket.
+    expect(isAllowedOrigin('https://clippers.lukeghanna.com', env.ALLOWED_ORIGINS)).toBe(false);
     expect(isAllowedOrigin('https://evil.example', env.ALLOWED_ORIGINS)).toBe(false);
     expect(isAllowedOrigin(null, env.ALLOWED_ORIGINS)).toBe(false);
   });
