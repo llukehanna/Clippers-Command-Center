@@ -11,6 +11,7 @@ import {
   type CondResult,
 } from './nba-live-client';
 import {
+  actionsConverter,
   athleteNames,
   fetchEspnScoreboard,
   fetchEspnSummary,
@@ -194,10 +195,11 @@ export function espnFeedsWith(
   // fetchPbp and fetchBox share one summary per tick: convert it once
   // (CPU matters on the Workers poller's 10 ms budget).
   const converted = new WeakMap<EspnSummaryJson, ReturnType<typeof toActions>>();
+  const convertActions = actionsConverter(); // reuses unchanged plays' actions
   async function actionsOf(json: EspnSummaryJson) {
     let actions = converted.get(json);
     if (!actions) {
-      actions = toActions(json, (await ctx()).resolve, athleteNames(json));
+      actions = convertActions(json, (await ctx()).resolve, athleteNames(json));
       converted.set(json, actions);
     }
     return actions;

@@ -281,46 +281,81 @@ function classify(p: EspnPlay): { actionType: string; subType: string; shotResul
 }
 
 export function toActions(json: EspnSummaryJson, resolve: PersonIdResolver, names: Map<string, string>): PlayByPlayAction[] {
-  const comp = json.header?.competitions?.[0];
-  const byEspnTeam = new Map<string, string>();
-  for (const c of comp?.competitors ?? []) if (c.team?.id) byEspnTeam.set(c.team.id, tricodeOf(c.team.abbreviation));
-  const person = (id: string | undefined) => (id ? resolve(id, names.get(id) ?? '') : 0);
+  return actionsConverter()(json, resolve, names);
+}
 
-  const out: PlayByPlayAction[] = [];
-  for (const p of json.plays ?? []) {
-    const seq = Number(p.sequenceNumber ?? 0);
-    const tri = p.team?.id ? byEspnTeam.get(p.team.id) ?? '' : '';
-    const base = {
-      clock: isoClock(p.clock?.displayValue),
-      period: p.period?.number ?? 0,
-      teamId: NBA_TEAM_IDS[tri] ?? 0,
-      teamTricode: tri,
-      qualifiers: [] as string[],
-      description: p.text ?? '',
-      scoreHome: String(p.homeScore ?? ''),
-      scoreAway: String(p.awayScore ?? ''),
-      pointsTotal: 0,
-      timeActual: p.wallclock,
-    };
-    // The CDN logs a substitution as two actions (in, out); ESPN as one with
-    // participants [entering, leaving]. actionNumbers stay unique and ordered.
-    if ((p.type?.text ?? '').toLowerCase() === 'substitution') {
-      const [entering, leaving] = p.participants ?? [];
-      out.push({ ...base, actionNumber: seq * 2, actionType: 'substitution', subType: 'out', personId: person(leaving?.athlete?.id) });
-      out.push({ ...base, actionNumber: seq * 2 + 1, actionType: 'substitution', subType: 'in', personId: person(entering?.athlete?.id) });
-      continue;
+/**
+ * toActions that remembers each play's actions by play object: the live
+ * poller's parser hands back the same objects for plays ESPN didn't change,
+ * so a changed summary only converts its new plays. A play whose players
+ * didn't all resolve is converted again next time (its names may appear).
+ */
+export function actionsConverter() {
+  let teamsKey = '';
+  let cache = new WeakMap<EspnPlay, PlayByPlayAction[]>();
+  return (json: EspnSummaryJson, resolve: PersonIdResolver, names: Map<string, string>): PlayByPlayAction[] => {
+    const comp = json.header?.competitions?.[0];
+    const byEspnTeam = new Map<string, string>();
+    for (const c of comp?.competitors ?? []) if (c.team?.id) byEspnTeam.set(c.team.id, tricodeOf(c.team.abbreviation));
+    const key = [...byEspnTeam].join();
+    if (key !== teamsKey) {
+      teamsKey = key;
+      cache = new WeakMap();
     }
-    const c = classify(p);
-    out.push({
-      ...base,
-      actionNumber: seq * 2,
-      actionType: c.actionType,
-      subType: c.subType,
-      shotResult: c.shotResult,
-      personId: person(p.participants?.[0]?.athlete?.id),
-    });
+    let unresolved = false;
+    const person = (id: string | undefined) => {
+      if (!id) return 0;
+      const n = resolve(id, names.get(id) ?? '');
+      if (n < 0) unresolved = true;
+      return n;
+    };
+    const out: PlayByPlayAction[] = [];
+    for (const p of json.plays ?? []) {
+      let actions = cache.get(p);
+      if (!actions) {
+        unresolved = false;
+        actions = playActions(p, byEspnTeam, person);
+        if (!unresolved) cache.set(p, actions);
+      }
+      for (const a of actions) out.push(a);
+    }
+    return out;
+  };
+}
+
+function playActions(p: EspnPlay, byEspnTeam: Map<string, string>, person: (id: string | undefined) => number): PlayByPlayAction[] {
+  const seq = Number(p.sequenceNumber ?? 0);
+  const tri = p.team?.id ? byEspnTeam.get(p.team.id) ?? '' : '';
+  const base = {
+    clock: isoClock(p.clock?.displayValue),
+    period: p.period?.number ?? 0,
+    teamId: NBA_TEAM_IDS[tri] ?? 0,
+    teamTricode: tri,
+    qualifiers: [] as string[],
+    description: p.text ?? '',
+    scoreHome: String(p.homeScore ?? ''),
+    scoreAway: String(p.awayScore ?? ''),
+    pointsTotal: 0,
+    timeActual: p.wallclock,
+  };
+  // The CDN logs a substitution as two actions (in, out); ESPN as one with
+  // participants [entering, leaving]. actionNumbers stay unique and ordered.
+  if ((p.type?.text ?? '').toLowerCase() === 'substitution') {
+    const [entering, leaving] = p.participants ?? [];
+    return [
+      { ...base, actionNumber: seq * 2, actionType: 'substitution', subType: 'out', personId: person(leaving?.athlete?.id) },
+      { ...base, actionNumber: seq * 2 + 1, actionType: 'substitution', subType: 'in', personId: person(entering?.athlete?.id) },
+    ];
   }
-  return out;
+  const c = classify(p);
+  return [{
+    ...base,
+    actionNumber: seq * 2,
+    actionType: c.actionType,
+    subType: c.subType,
+    shotResult: c.shotResult,
+    personId: person(p.participants?.[0]?.athlete?.id),
+  }];
 }
 
 // ── Injuries ─────────────────────────────────────────────────────────────────

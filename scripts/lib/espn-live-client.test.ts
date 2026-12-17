@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import summary from './__fixtures__/espn-summary-401909920.json';
 import scoreboard from './__fixtures__/espn-scoreboard-20261102.json';
 import {
+  actionsConverter,
   athleteNames,
   injuryLabel,
   isoClock,
@@ -308,5 +309,32 @@ describe('nameIndex', () => {
     expect(resolve('8', 'Kris Dunn Jr.')).toBe(2);
     expect(resolve('7', 'Nobody')).toBe(-7);
     expect(nameIndex(rows).resolver()('9', 'Nikola Jokic')).toBe(3); // resolver() finishes the rest
+  });
+});
+
+describe('actionsConverter', () => {
+  it('matches toActions and reuses the actions of unchanged play objects', () => {
+    const convert = actionsConverter();
+    const names = athleteNames(json);
+    const everyone: typeof resolve = (id) => Number(id) || 1; // every player resolves
+    const first = convert(json, everyone, names);
+    expect(first).toEqual(toActions(json, everyone, names));
+    const plays = json.plays!;
+    const next: EspnSummaryJson = { ...json, plays: [...plays.slice(0, -1), { ...plays[plays.length - 1], text: 'changed' }] };
+    const second = convert(next, everyone, names);
+    expect(second).toEqual(toActions(next, everyone, names));
+    expect(second[0]).toBe(first[0]);
+    expect(second[second.length - 1]).not.toBe(first[first.length - 1]);
+  });
+
+  it('converts again a play whose player did not resolve', () => {
+    const convert = actionsConverter();
+    const names = athleteNames(json);
+    let known = false;
+    const late: typeof resolve = (id) => (known ? 7 : -Number(id || 0));
+    const a = convert(json, late, names).filter((x) => x.personId !== 0);
+    expect(a.every((x) => x.personId < 0)).toBe(true);
+    known = true;
+    expect(convert(json, late, names).filter((x) => x.personId !== 0).every((x) => x.personId === 7)).toBe(true);
   });
 });
