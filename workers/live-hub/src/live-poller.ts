@@ -352,9 +352,9 @@ export class LivePoller extends DurableObject<Env> {
   private async tick(game: GameRecord, now: number): Promise<number | null> {
     const run = await this.runtime(game);
     if (run === null) return 0; // another cold-start stage next alarm
-    // A changed ESPN summary takes three alarms, back to back: fetch, then
-    // parse and convert, then build, save and publish the state, so no
-    // invocation does two of them. Unchanged polls stay one alarm.
+    // A changed ESPN summary takes four alarms, back to back: fetch, half the
+    // parse, the rest of the parse and the conversion, then build, save and
+    // publish the state. Unchanged polls stay one alarm.
     const fetching = this.last?.phase !== 'PREGAME' && this.last?.phase !== 'FINAL'; // unknown after a cold start: stage it too
     if (fetching && !run.prefetched) {
       const step = await run.espn.prefetch().catch(() => null);

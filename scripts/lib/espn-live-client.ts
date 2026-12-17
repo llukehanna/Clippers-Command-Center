@@ -556,22 +556,31 @@ async function espnGet<T>(url: string): Promise<T> {
  * A changed body is parsed with playsReusingParser.
  *
  * fetchAhead(url) only fetches: it resolves true and holds the body when it
- * changed, and the next get(url) parses the held body without fetching. The
- * Workers poller uses it to fetch and parse in separate invocations.
+ * changed, and the next get(url) parses the held body without fetching.
+ * parseAhead(url) does the first half of that parse. The Workers poller uses
+ * them to spread a changed body over invocations.
  */
-export type MemoEspnGet = EspnGet & { fetchAhead(url: string): Promise<boolean> };
+export type MemoEspnGet = EspnGet & { fetchAhead(url: string): Promise<boolean>; parseAhead(url: string): boolean };
 
 export function memoEspnGet(): MemoEspnGet {
-  const last = new Map<string, { text: string; value: unknown; parse: (text: string) => unknown }>();
+  const last = new Map<string, { text: string; value: unknown }>();
+  const parsers = new Map<string, SummaryParser>();
   const held = new Map<string, string>();
+  const begun = new Map<string, string>();
+  const parserFor = (url: string) => {
+    let p = parsers.get(url);
+    if (!p) parsers.set(url, (p = playsReusingParser()));
+    return p;
+  };
   const get = async <T>(url: string): Promise<T> => {
     const text = held.get(url) ?? (await espnText(url));
     held.delete(url);
+    const started = begun.get(url) === text;
+    begun.delete(url);
     const prev = last.get(url);
     if (prev && prev.text === text) return prev.value as T;
-    const parse = prev?.parse ?? playsReusingParser();
-    const value = parse(text);
-    last.set(url, { text, value, parse });
+    const value = started ? parserFor(url).finish() : parserFor(url)(text);
+    last.set(url, { text, value });
     return value as T;
   };
   return Object.assign(get, {
@@ -579,6 +588,14 @@ export function memoEspnGet(): MemoEspnGet {
       const text = await espnText(url);
       if (last.get(url)?.text === text) return false;
       held.set(url, text);
+      begun.delete(url);
+      return true;
+    },
+    parseAhead(url: string): boolean {
+      const text = held.get(url);
+      if (text === undefined || begun.has(url)) return false;
+      parserFor(url).begin(text);
+      begun.set(url, text);
       return true;
     },
   });
@@ -631,8 +648,12 @@ function playsEnd(text: string, from: number, keys: ReadonlySet<string>): number
  * one onward are parsed again (plus the rest of the document). The result
  * equals JSON.parse(text) apart from key order (plays comes last). Anything
  * unexpected falls back to a full parse; bodies with no plays always do.
+ * begin(text) and finish() split the work in two (the sections before plays,
+ * then plays and the sections after them) for the Workers poller.
  */
-export function playsReusingParser(): (text: string) => unknown {
+export type SummaryParser = ((text: string) => unknown) & { begin(text: string): boolean; finish(): unknown };
+
+export function playsReusingParser(): SummaryParser {
   let st: {
     text: string;
     bodyStart: number; // first char of the plays array's contents
@@ -666,7 +687,10 @@ export function playsReusingParser(): (text: string) => unknown {
     return value;
   }
 
-  function incremental(text: string): unknown {
+  type Half = { text: string; s: number; end: number; keep: number; fresh: unknown[]; pre: Record<string, unknown> };
+
+  /** The first half of an incremental parse: changed plays and the sections before plays. Undefined: parse in full. */
+  function firstHalf(text: string): Half | undefined {
     const prev = st!;
     const s = text.indexOf(PLAYS_KEY + PLAY_START);
     if (s < 0) return undefined;
@@ -703,25 +727,65 @@ export function playsReusingParser(): (text: string) => unknown {
       if (end < 0) return undefined;
       fresh = JSON.parse(`[${text.slice(tail + 1, end)}]`) as unknown[];
     }
-    const rest = JSON.parse(text.slice(0, s) + text.slice(end + 1)) as unknown;
-    if (!rest || typeof rest !== 'object' || Array.isArray(rest) || 'plays' in rest) return undefined;
-    const obj = rest as Record<string, unknown>;
-    obj.plays = keep === prev.plays.length ? prev.plays.concat(fresh) : prev.plays.slice(0, keep).concat(fresh);
-    remember(text, obj);
+    const pre = asObject(JSON.parse(text.slice(0, s) + '}'));
+    if (!pre) return undefined;
+    return { text, s, end, keep, fresh, pre };
+  }
+
+  /** The second half: the sections after plays, then the whole value. Undefined: parse in full. */
+  function secondHalf(h: Half): Record<string, unknown> | undefined {
+    const prev = st!;
+    const post = h.text[h.end + 1] === '}' ? {} : asObject(JSON.parse('{' + h.text.slice(h.end + 2)));
+    if (!post) return undefined;
+    for (const key in post) if (key in h.pre) return undefined;
+    const obj = Object.assign(h.pre, post);
+    obj.plays = h.keep === prev.plays.length ? prev.plays.concat(h.fresh) : prev.plays.slice(0, h.keep).concat(h.fresh);
+    remember(h.text, obj);
     return obj;
   }
 
-  return (text: string): unknown => {
+  let pending: { half: Half } | { text: string; value: unknown } | null = null;
+
+  const parser = (text: string): unknown => {
+    parser.begin(text);
+    return parser.finish();
+  };
+  /** Does the first half of parsing text; true when finish() has a second half left. */
+  parser.begin = (text: string): boolean => {
+    pending = null;
     if (st) {
       try {
-        const value = incremental(text);
-        if (value !== undefined) return value;
+        const half = firstHalf(text);
+        if (half) {
+          pending = { half };
+          return true;
+        }
       } catch {
-        // fall through to a full parse
+        // parse in full
       }
     }
-    return full(text);
+    pending = { text, value: full(text) };
+    return false;
   };
+  /** Finishes the text given to begin() and returns its value. */
+  parser.finish = (): unknown => {
+    const p = pending;
+    pending = null;
+    if (!p) throw new Error('finish() without begin()');
+    if ('value' in p) return p.value;
+    try {
+      const value = secondHalf(p.half);
+      if (value) return value;
+    } catch {
+      // parse in full
+    }
+    return full(p.half.text);
+  };
+  return parser;
+}
+
+function asObject(v: unknown): Record<string, unknown> | null {
+  return v && typeof v === 'object' && !Array.isArray(v) && !('plays' in v) ? (v as Record<string, unknown>) : null;
 }
 
 /** gameDate is the game's US Eastern date, "YYYY-MM-DD". */

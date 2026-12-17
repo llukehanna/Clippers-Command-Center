@@ -240,6 +240,16 @@ describe('playsReusingParser', () => {
     for (const step of steps) expect(parse(JSON.stringify(step))).toEqual(step);
   });
 
+  it('splits the work over begin() and finish() with the same result', () => {
+    const parse = playsReusingParser();
+    expect(parse.begin(JSON.stringify(doc(plays(1, 20))))).toBe(false); // nothing to reuse yet: parsed in full
+    parse.finish();
+    const next = doc([...plays(1, 19), play(20, 'corrected'), ...plays(21, 25)], 30);
+    expect(parse.begin(JSON.stringify(next))).toBe(true);
+    expect(parse.finish()).toEqual(next);
+    expect(() => parse.finish()).toThrow();
+  });
+
   it('reuses the play objects before the first changed play', () => {
     const parse = playsReusingParser();
     type Doc = { plays: unknown[] };
@@ -269,6 +279,14 @@ describe('memoEspnGet', () => {
       body = JSON.stringify({ a: 2 });
       expect(await get.fetchAhead('https://espn.test/x')).toBe(true);
       expect(await get('https://espn.test/x')).toEqual({ a: 2 });
+      body = JSON.stringify({ a: 3 });
+      expect(get.parseAhead('https://espn.test/x')).toBe(false); // nothing held
+      expect(await get.fetchAhead('https://espn.test/x')).toBe(true);
+      expect(get.parseAhead('https://espn.test/x')).toBe(true);
+      expect(get.parseAhead('https://espn.test/x')).toBe(false); // already begun
+      const calls = fetchMock.mock.calls.length;
+      expect(await get('https://espn.test/x')).toEqual({ a: 3 });
+      expect(fetchMock).toHaveBeenCalledTimes(calls);
     } finally {
       vi.unstubAllGlobals();
     }
