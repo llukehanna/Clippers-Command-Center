@@ -296,11 +296,7 @@ describe('memoEspnGet', () => {
 
 describe('nameIndex', () => {
   it('indexes a slice per step and resolves like the whole map, later rows winning', () => {
-    const rows = [
-      { nba_person_id: 1, display_name: 'Nikola Jokić' },
-      { nba_person_id: 2, display_name: 'Kris Dunn' },
-      { nba_person_id: 3, display_name: 'Nikola Jokic' }, // same name, later row
-    ];
+    const rows = ['1\tNikola Jokić', '2\tKris Dunn', '3\tNikola Jokic' /* same name, later row */].join('\n');
     const index = nameIndex(rows);
     expect(index.step(2)).toBe(false);
     expect(index.step(2)).toBe(true);

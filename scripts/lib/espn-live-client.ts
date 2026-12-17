@@ -152,31 +152,38 @@ export function nameResolver(byName: Map<string, number>): PersonIdResolver {
   return (espnId, displayName) => byName.get(normalizeName(displayName)) ?? -Number(espnId || 0);
 }
 
-export interface PlayerName {
-  nba_person_id: number;
-  display_name: string;
-}
-
-/** The players table's names, ordered so active, recently updated rows win a (rare) name collision. */
-export function loadPlayerNames(sql: Sql): Promise<PlayerName[]> {
-  return sql<PlayerName[]>`
-    SELECT nba_person_id, display_name FROM players
+/**
+ * The players table's names as one text value, a line per player,
+ * "<nba_person_id>\t<display_name>", ordered so active, recently updated rows
+ * win a (rare) name collision. One aggregated row instead of ~4,000 rows:
+ * decoding that many rows cost the Workers poller ~30 ms of CPU.
+ */
+export async function loadPlayerNames(sql: Sql): Promise<string> {
+  const [row] = await sql<{ names: string | null }[]>`
+    SELECT string_agg(nba_person_id::text || E'\t' || translate(display_name, E'\t\n\r', '   '), E'\n' ORDER BY is_active, updated_at) AS names
+    FROM players
     WHERE nba_person_id IS NOT NULL
-    ORDER BY is_active, updated_at
   `;
+  return row?.names ?? '';
 }
 
 /**
- * The players-by-name index behind a resolver, built a slice per step(n) so
- * no single call normalizes all ~4,000 names (the Workers poller's 10 ms CPU
- * budget). resolver() finishes whatever is left. Later rows win, as above.
+ * The players-by-name index behind a resolver, built a slice of lines per
+ * step(n) so no single call normalizes all ~4,000 names (the Workers poller's
+ * 10 ms CPU budget). resolver() finishes whatever is left. Later lines win.
  */
-export function nameIndex(players: readonly PlayerName[]) {
+export function nameIndex(names: string) {
   const byName = new Map<string, number>();
-  let i = 0;
+  let pos = 0;
   const step = (n: number): boolean => {
-    for (const end = Math.min(players.length, i + n); i < end; i++) byName.set(normalizeName(players[i].display_name), players[i].nba_person_id);
-    return i >= players.length;
+    for (let k = 0; k < n && pos < names.length; k++) {
+      let end = names.indexOf('\n', pos);
+      if (end < 0) end = names.length;
+      const tab = names.indexOf('\t', pos);
+      if (tab > pos && tab < end) byName.set(normalizeName(names.slice(tab + 1, end)), Number(names.slice(pos, tab)));
+      pos = end + 1;
+    }
+    return pos >= names.length;
   };
   return { step, resolver: (): PersonIdResolver => (step(Infinity), nameResolver(byName)) };
 }

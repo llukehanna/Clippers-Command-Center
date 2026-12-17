@@ -161,7 +161,8 @@ export class LivePoller extends DurableObject<Env> {
   private building: {
     gameDbId: string;
     sql: Sql;
-    seq: number;
+    connected?: boolean;
+    seq?: number; // undefined until loaded
     model?: Awaited<ReturnType<typeof loadModelContext>>; // undefined until loaded
     espn?: EspnFeeds;
     primed?: boolean;
@@ -460,19 +461,28 @@ export class LivePoller extends DurableObject<Env> {
 
   /**
    * The in-memory poller, built in stages, one per alarm, so no invocation
-   * does much of the cold start: (1) connect and read the seq; (2) model
-   * inputs; (3) the ESPN game context, its players' names indexed a slice per
-   * alarm; (4) the poller itself. Null while building; the first tick gets
+   * does much of the cold start: (1) nothing but a fresh isolate's warm-up;
+   * (2) connect; (3) read the seq; (4) model inputs; (5) the ESPN game
+   * context, its players' names indexed a slice per alarm; (6) the poller. Null while building; the first tick gets
    * the next alarm.
    */
   private async runtime(game: GameRecord): Promise<Runtime | null> {
     if (this.run?.gameDbId === game.gameDbId) return this.run;
     const b = this.building?.gameDbId === game.gameDbId ? this.building : null;
     if (!b) {
+      // A fresh isolate's first alarm pays for warming the code it runs, so
+      // it does nothing else; connecting is an alarm of its own.
       await this.closeRun();
-      const sql = this.newSql();
-      const seq = game.espn ? (await sql`SELECT 1`, 0) : await loadLiveSeq(sql, game.gameDbId);
-      this.building = { gameDbId: game.gameDbId, sql, seq };
+      this.building = { gameDbId: game.gameDbId, sql: this.newSql() };
+      return null;
+    }
+    if (!b.connected) {
+      await b.sql`SELECT 1`;
+      b.connected = true;
+      return null;
+    }
+    if (b.seq === undefined) {
+      b.seq = game.espn ? 0 : await loadLiveSeq(b.sql, game.gameDbId);
       return null;
     }
     if (b.model === undefined) {
@@ -489,7 +499,7 @@ export class LivePoller extends DurableObject<Env> {
       return null;
     }
     this.building = null;
-    const { sql, seq: initialSeq, model = null, espn } = b;
+    const { sql, seq: initialSeq = 0, model = null, espn } = b;
     if (!espn) throw new Error('espn feeds not built');
     const key = gameKey(game.nbaGameId);
     if (!key) throw new Error(`bad nba game id ${game.nbaGameId}`);
