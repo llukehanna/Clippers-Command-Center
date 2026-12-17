@@ -530,16 +530,174 @@ async function espnGet<T>(url: string): Promise<T> {
  * when a URL's body is byte-for-byte unchanged. ESPN's CDN caches for ~9 s, so
  * most 3 s live polls see the same bytes; the live poller then skips the
  * parse and, seeing identical inputs, the state rebuild (live-poller.ts).
+ * A changed body is parsed with playsReusingParser.
+ *
+ * fetchAhead(url) only fetches: it resolves true and holds the body when it
+ * changed, and the next get(url) parses the held body without fetching. The
+ * Workers poller uses it to fetch and parse in separate invocations.
  */
-export function memoEspnGet(): EspnGet {
-  const last = new Map<string, { text: string; value: unknown }>();
-  return async <T>(url: string): Promise<T> => {
-    const text = await espnText(url);
+export type MemoEspnGet = EspnGet & { fetchAhead(url: string): Promise<boolean> };
+
+export function memoEspnGet(): MemoEspnGet {
+  const last = new Map<string, { text: string; value: unknown; parse: (text: string) => unknown }>();
+  const held = new Map<string, string>();
+  const get = async <T>(url: string): Promise<T> => {
+    const text = held.get(url) ?? (await espnText(url));
+    held.delete(url);
     const prev = last.get(url);
     if (prev && prev.text === text) return prev.value as T;
-    const value = JSON.parse(text) as unknown;
-    last.set(url, { text, value });
+    const parse = prev?.parse ?? playsReusingParser();
+    const value = parse(text);
+    last.set(url, { text, value, parse });
     return value as T;
+  };
+  return Object.assign(get, {
+    async fetchAhead(url: string): Promise<boolean> {
+      const text = await espnText(url);
+      if (last.get(url)?.text === text) return false;
+      held.set(url, text);
+      return true;
+    },
+  });
+}
+
+/**
+ * Length of the common prefix of a[aFrom, aFrom + len) and b from bFrom.
+ * Compares in chunks (one pass over the prefix, in native code), then
+ * binary-searches the chunk that differs.
+ */
+function commonPrefix(a: string, aFrom: number, len: number, b: string, bFrom: number): number {
+  const CHUNK = 4096;
+  const same = (at: number, n: number) => b.startsWith(a.slice(aFrom + at, aFrom + at + n), bFrom + at);
+  for (let k = 0; k < len; k += CHUNK) {
+    const n = Math.min(CHUNK, len - k);
+    if (same(k, n)) continue;
+    let lo = 0;
+    let hi = n - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (same(k, mid)) lo = mid;
+      else hi = mid - 1;
+    }
+    return k + lo;
+  }
+  return len;
+}
+
+const PLAYS_KEY = ',"plays":[';
+const PLAY_START = '{"id":"';
+const PLAY_BOUND = '},{"id":"';
+
+/**
+ * Index of the ']' that closes the plays array: the first '}],"<key>":' at or
+ * after from whose key is one of the document's other top-level keys (ESPN
+ * doesn't keep their order stable). -1 when there is none.
+ */
+function playsEnd(text: string, from: number, keys: ReadonlySet<string>): number {
+  for (let i = text.indexOf('}],"', from); i >= 0; i = text.indexOf('}],"', i + 1)) {
+    const q = text.indexOf('"', i + 4);
+    if (q >= 0 && text[q + 1] === ':' && keys.has(text.slice(i + 4, q))) return i + 1;
+  }
+  return -1;
+}
+
+/**
+ * JSON.parse for a stream of ESPN summary bodies that reuses the plays parsed
+ * from the previous body. Plays are most of a live summary; ESPN appends new
+ * ones and rewrites only recent ones, so only the plays from the first changed
+ * one onward are parsed again (plus the rest of the document). The result
+ * equals JSON.parse(text) apart from key order (plays comes last). Anything
+ * unexpected falls back to a full parse; bodies with no plays always do.
+ */
+export function playsReusingParser(): (text: string) => unknown {
+  let st: {
+    text: string;
+    bodyStart: number; // first char of the plays array's contents
+    bodyEnd: number; // its closing ']'
+    keys: Set<string>; // the other top-level keys
+    plays: unknown[];
+    bounds: number[]; // positions of each PLAY_BOUND in the plays array
+  } | null = null;
+
+  function remember(text: string, value: Record<string, unknown>): void {
+    st = null;
+    const plays = value.plays;
+    if (!Array.isArray(plays) || plays.length === 0) return;
+    const s = text.indexOf(PLAYS_KEY + PLAY_START);
+    if (s < 0) return;
+    const bodyStart = s + PLAYS_KEY.length;
+    const keys = new Set(Object.keys(value));
+    keys.delete('plays');
+    const end = playsEnd(text, bodyStart, keys);
+    if (end < 0) return;
+    const bounds: number[] = [];
+    for (let i = text.indexOf(PLAY_BOUND, bodyStart); i >= 0 && i < end; i = text.indexOf(PLAY_BOUND, i + 1)) bounds.push(i);
+    if (bounds.length !== plays.length - 1) return; // the pattern shows up inside a play: don't trust it
+    st = { text, bodyStart, bodyEnd: end, keys, plays, bounds };
+  }
+
+  function full(text: string): unknown {
+    const value = JSON.parse(text) as unknown;
+    if (value && typeof value === 'object' && !Array.isArray(value)) remember(text, value as Record<string, unknown>);
+    else st = null;
+    return value;
+  }
+
+  function incremental(text: string): unknown {
+    const prev = st!;
+    const s = text.indexOf(PLAYS_KEY + PLAY_START);
+    if (s < 0) return undefined;
+    const bodyStart = s + PLAYS_KEY.length;
+    const prevLen = prev.bodyEnd - prev.bodyStart;
+    const k = commonPrefix(prev.text, prev.bodyStart, prevLen, text, bodyStart);
+    // Keep the plays that end inside the common prefix.
+    let keep: number;
+    let tail: number; // where the reparsed part starts in text: ',' before a play, or the closing ']'
+    if (k === prevLen) {
+      keep = prev.plays.length;
+      tail = bodyStart + prevLen;
+    } else {
+      let j = -1;
+      for (let lo = 0, hi = prev.bounds.length - 1; lo <= hi;) {
+        const mid = (lo + hi) >> 1;
+        if (prev.bounds[mid] - prev.bodyStart + 1 <= k) {
+          j = mid;
+          lo = mid + 1;
+        } else hi = mid - 1;
+      }
+      if (j < 0) return undefined;
+      keep = j + 1;
+      tail = bodyStart + (prev.bounds[j] - prev.bodyStart) + 1;
+    }
+    let fresh: unknown[];
+    let end: number;
+    if (text[tail] === ']') {
+      fresh = [];
+      end = tail;
+    } else {
+      if (text[tail] !== ',') return undefined;
+      end = playsEnd(text, tail, prev.keys);
+      if (end < 0) return undefined;
+      fresh = JSON.parse(`[${text.slice(tail + 1, end)}]`) as unknown[];
+    }
+    const rest = JSON.parse(text.slice(0, s) + text.slice(end + 1)) as unknown;
+    if (!rest || typeof rest !== 'object' || Array.isArray(rest) || 'plays' in rest) return undefined;
+    const obj = rest as Record<string, unknown>;
+    obj.plays = keep === prev.plays.length ? prev.plays.concat(fresh) : prev.plays.slice(0, keep).concat(fresh);
+    remember(text, obj);
+    return obj;
+  }
+
+  return (text: string): unknown => {
+    if (st) {
+      try {
+        const value = incremental(text);
+        if (value !== undefined) return value;
+      } catch {
+        // fall through to a full parse
+      }
+    }
+    return full(text);
   };
 }
 
@@ -548,6 +706,8 @@ export function fetchEspnScoreboard(gameDate: string, get: EspnGet = espnGet): P
   return get(`${ESPN_SITE}/scoreboard?dates=${gameDate.replaceAll('-', '')}`);
 }
 
+export const espnSummaryUrl = (eventId: string) => `${ESPN_SITE}/summary?event=${encodeURIComponent(eventId)}`;
+
 export function fetchEspnSummary(eventId: string, get: EspnGet = espnGet): Promise<EspnSummaryJson> {
-  return get(`${ESPN_SITE}/summary?event=${encodeURIComponent(eventId)}`);
+  return get(espnSummaryUrl(eventId));
 }

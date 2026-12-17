@@ -15,6 +15,7 @@ import {
   fetchEspnScoreboard,
   fetchEspnSummary,
   loadPersonIdResolver,
+  espnSummaryUrl,
   memoEspnGet,
   toActions,
   toBoxResponse,
@@ -71,11 +72,14 @@ async function loadEspnContext(sql: Sql, gameDbId: string): Promise<EspnGameCont
 /**
  * ESPN feeds plus two hooks for the Workers poller, which spreads CPU over
  * invocations: prime() loads the game context (players by name) ahead of the
- * first fetch; prefetch() fetches and converts the summary now, so the tick
- * that follows (within ESPN_SUMMARY_REUSE_MS) only builds the state. It
- * resolves true when the summary changed (and so the conversion ran).
+ * first fetch; prefetch() advances a changed summary one step per call:
+ * 'fetched' (body fetched, not parsed), then 'parsed' (parsed and converted,
+ * so the tick that follows within ESPN_SUMMARY_REUSE_MS only builds the
+ * state). It resolves null when the body is unchanged: the tick reuses the
+ * parsed summary.
  */
-export type EspnFeeds = Feeds & { prime(): Promise<void>; prefetch(): Promise<boolean> };
+export type PrefetchStep = 'fetched' | 'parsed' | null;
+export type EspnFeeds = Feeds & { prime(): Promise<void>; prefetch(): Promise<PrefetchStep> };
 
 export function espnFeeds(sql: Sql, gameDbId: string, nbaGameId: string, now: () => number = Date.now): EspnFeeds {
   return espnFeedsWith(() => loadEspnContext(sql, gameDbId), nbaGameId, now);
@@ -132,17 +136,28 @@ export function espnFeedsWith(load: () => Promise<EspnGameContext>, nbaGameId: s
     return actions;
   }
   const pbps = new WeakMap<EspnSummaryJson, ReturnType<typeof toPbpResponse>>();
+  let fetched = false; // prefetch() holds a changed body for the next call to parse
   const boxes = new WeakMap<EspnSummaryJson, ReturnType<typeof toBoxResponse>>();
 
   return {
     prime: async () => void (await ctx()),
-    async prefetch() {
-      const before = summary?.json;
-      const json = await getSummary();
-      if (json === before) return false;
-      await this.fetchPbp(nbaGameId);
-      await this.fetchBox(nbaGameId).catch(() => {}); // no box yet: the tick retries it
-      return true;
+    async prefetch(): Promise<PrefetchStep> {
+      if (fetched) {
+        fetched = false;
+        summary = null;
+        await getSummary(); // parses the held body
+        await this.fetchPbp(nbaGameId);
+        await this.fetchBox(nbaGameId).catch(() => {}); // no box yet: the tick retries it
+        return 'parsed';
+      }
+      if (!eventId) await fetchSb();
+      if (!eventId) throw new Error('ESPN scoreboard has no matching game');
+      if (await get.fetchAhead(espnSummaryUrl(eventId))) {
+        fetched = true;
+        return 'fetched';
+      }
+      if (summary) summary.at = now(); // unchanged: the tick reuses the parsed summary
+      return null;
     },
     fetchScoreboard: fetchSb,
     async fetchPbp() {
