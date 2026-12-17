@@ -22,16 +22,16 @@ Secrets (`npx wrangler secret put <NAME>` in this folder):
 Admin (bearer `LIVE_ARM_SECRET`):
 
 ```bash
-curl -H "Authorization: Bearer $LIVE_ARM_SECRET" https://live.lukeghanna.com/poller/status
+curl -H "Authorization: Bearer $LIVE_ARM_SECRET" https://live.lukehanna.com/poller/status
 # Check GH_DISPATCH_TOKEN (starts a pregame insights refresh, game-night.yml mode=pregame):
-curl -X POST -H "Authorization: Bearer $LIVE_ARM_SECRET" https://live.lukeghanna.com/poller/test-dispatch
-curl -X POST -H "Authorization: Bearer $LIVE_ARM_SECRET" https://live.lukeghanna.com/poller/stop
+curl -X POST -H "Authorization: Bearer $LIVE_ARM_SECRET" https://live.lukehanna.com/poller/test-dispatch
+curl -X POST -H "Authorization: Bearer $LIVE_ARM_SECRET" https://live.lukehanna.com/poller/stop
 # Shadow run of one all_games row (polls and publishes to room 90<gameId>, writes nothing, dispatches nothing):
-curl -X POST -H "Authorization: Bearer $LIVE_ARM_SECRET" "https://live.lukeghanna.com/poller/start?game=<all_games.game_id>&shadow=1"
-curl -H "Authorization: Bearer $LIVE_ARM_SECRET" "https://live.lukeghanna.com/poller/status?object=shadow"
+curl -X POST -H "Authorization: Bearer $LIVE_ARM_SECRET" "https://live.lukehanna.com/poller/start?game=<all_games.game_id>&shadow=1"
+curl -H "Authorization: Bearer $LIVE_ARM_SECRET" "https://live.lukehanna.com/poller/status?object=shadow"
 # Shadow run of any game from ESPN alone (no all_games row; NBA tricodes, US Eastern date), to measure CPU on nights without a Clippers game:
-curl -X POST -H "Authorization: Bearer $LIVE_ARM_SECRET" "https://live.lukeghanna.com/poller/start?espn=<ESPN event id>&home=MIN&away=LAL&date=2026-12-16"
-curl -H "Authorization: Bearer $LIVE_ARM_SECRET" "https://live.lukeghanna.com/poller/status?object=espn"
+curl -X POST -H "Authorization: Bearer $LIVE_ARM_SECRET" "https://live.lukehanna.com/poller/start?espn=<ESPN event id>&home=MIN&away=LAL&date=2026-12-16"
+curl -H "Authorization: Bearer $LIVE_ARM_SECRET" "https://live.lukehanna.com/poller/status?object=espn"
 ```
 
 `npx wrangler tail ccc-live-hub --format json` shows each alarm's `cpuTime`; shadow runs log the prefetch stage of each alarm (`stage fetched`, `parsing`, `parsed`, `ready`, `scoreboard`).
@@ -126,12 +126,12 @@ echo "$SECRET"                                             # copy for the next t
 
 **Check hub health:**
 ```bash
-curl https://live.lukeghanna.com/health
+curl https://live.lukehanna.com/health
 ```
 
 **Probe NBA CDN reachability:**
 ```bash
-curl -H "Authorization: Bearer $LIVE_HUB_SECRET" https://live.lukeghanna.com/probe/nba
+curl -H "Authorization: Bearer $LIVE_HUB_SECRET" https://live.lukehanna.com/probe/nba
 ```
 
 **View real-time logs:**
@@ -147,11 +147,11 @@ curl -X POST \
   -H "Authorization: Bearer $LIVE_HUB_SECRET" \
   -H "Content-Type: application/json" \
   -d '{"kind":"keyframe","seq":1,"doc":{"seq":1,"fetched_at":"2026-10-01T00:00:00Z"}}' \
-  https://live.lukeghanna.com/publish/1
+  https://live.lukehanna.com/publish/1
 ```
 
-**Connect a WebSocket in the browser console** (from https://clippers.lukeghanna.com):
+**Connect a WebSocket in the browser console** (from https://clippers.lukehanna.com):
 ```javascript
-const ws = new WebSocket('wss://live.lukeghanna.com/ws/1');
+const ws = new WebSocket('wss://live.lukehanna.com/ws/1');
 ws.onmessage = (e) => console.log(e.data);
 ```

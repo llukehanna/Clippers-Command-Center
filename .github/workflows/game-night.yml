@@ -8,7 +8,7 @@ name: Game Night (live)
 #   insights (fresher line, injuries). Takes ~2 minutes.
 # - mode=live (default): the manual fallback poller, scripts/game-night.ts.
 #   Use it only when the Cloudflare poller is down for a game, and stop that
-#   first (POST https://live.lukeghanna.com/poller/stop) so the two don't both
+#   first (POST https://live.lukehanna.com/poller/stop) so the two don't both
 #   write live_state. With no Clippers game within 5 hours it exits at once;
 #   otherwise it sleeps until just before tip, polls, finalizes at the buzzer
 #   and dispatches post-game. It re-dispatches itself only mid-game (time limit

@@ -3,7 +3,7 @@
 // Runtime types generated with workerd@1.20260926.1 2026-09-01 nodejs_compat
 interface __BaseEnv_Env {
 	HYPERDRIVE_LIVE: Hyperdrive;
-	ALLOWED_ORIGINS: "https://clippers.lukeghanna.com,http://localhost:3000";
+	ALLOWED_ORIGINS: "https://clippers.lukehanna.com,https://clippers.lukeghanna.com,http://localhost:3000";
 	GH_REPO: "llukehanna/Clippers-Command-Center";
 	GAME_ROOM: DurableObjectNamespace<import("./src/index").GameRoom>;
 	LIVE_POLLER: DurableObjectNamespace<import("./src/index").LivePoller>;
