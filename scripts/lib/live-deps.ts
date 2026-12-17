@@ -51,6 +51,12 @@ export const nbaFeeds: Feeds = {
 // than this (the poller honours it like a CDN max-age).
 const ESPN_SUMMARY_REUSE_MS = 1_500;
 const ESPN_MIN_INTERVAL_MS = 3_000;
+// Scoreboard fetched ahead (EspnFeeds.prefetch): served if younger than this,
+// fetched once the poller's last ask is this old (it asks once a minute while
+// live), or every tick while it asks every tick (asks closer than this).
+const SB_AHEAD_FRESH_MS = 10_000;
+const SB_AHEAD_AFTER_MS = 55_000;
+const SB_EVERY_TICK_MS = 40_000;
 
 export interface EspnGameContext {
   homeTricode: string;
@@ -103,9 +109,10 @@ function espnContextSteps(sql: Sql, gameDbId: string) {
  * call: 'fetched' (body fetched), 'parsing' (half parsed), 'parsed', then
  * 'ready' (converted, so the tick that follows within ESPN_SUMMARY_REUSE_MS
  * only builds the state). It resolves null when the body is unchanged: the
- * tick reuses the parsed summary.
+ * tick reuses the parsed summary. 'scoreboard': it fetched the scoreboard
+ * ahead of the poller's next ask.
  */
-export type PrefetchStep = 'fetched' | 'parsing' | 'parsed' | 'ready' | null;
+export type PrefetchStep = 'scoreboard' | 'fetched' | 'parsing' | 'parsed' | 'ready' | null;
 export type EspnFeeds = Feeds & { prime(): Promise<boolean>; prefetch(): Promise<PrefetchStep> };
 
 export function espnFeeds(sql: Sql, gameDbId: string, nbaGameId: string, now: () => number = Date.now): EspnFeeds {
@@ -143,6 +150,30 @@ export function espnFeedsWith(
     }
     if (converted.match) eventId = converted.match.espnEventId;
     return converted.scoreboard;
+  }
+
+  // The poller asks for the scoreboard every tick before the tip and once a
+  // minute after. prefetch() fetches it ahead, in an alarm of its own, when
+  // the next ask is due; the ask then takes that copy if it is fresh.
+  let sbAsked: number | null = null;
+  let sbAskedBefore: number | null = null;
+  let sbAhead: { at: number; value: Awaited<ReturnType<typeof fetchSb>> } | null = null;
+  const sbAheadFresh = () => sbAhead !== null && now() - sbAhead.at < SB_AHEAD_FRESH_MS;
+  function sbDue(): boolean {
+    if (sbAsked === null || sbAheadFresh()) return false;
+    const everyTick = sbAskedBefore !== null && sbAsked - sbAskedBefore < SB_EVERY_TICK_MS;
+    return everyTick || now() - sbAsked >= SB_AHEAD_AFTER_MS;
+  }
+  async function askScoreboard() {
+    sbAskedBefore = sbAsked;
+    sbAsked = now();
+    if (sbAheadFresh()) {
+      const value = sbAhead!.value;
+      sbAhead = null;
+      return value;
+    }
+    sbAhead = null;
+    return fetchSb();
   }
 
   async function getSummary(): Promise<EspnSummaryJson> {
@@ -196,6 +227,10 @@ export function espnFeedsWith(
         await this.fetchBox(nbaGameId).catch(() => {}); // no box yet: the tick retries it
         return 'ready';
       }
+      if (sbDue()) {
+        sbAhead = { at: now(), value: await fetchSb() };
+        return 'scoreboard';
+      }
       if (!eventId) await fetchSb();
       if (!eventId) throw new Error('ESPN scoreboard has no matching game');
       if (await get.fetchAhead(espnSummaryUrl(eventId))) {
@@ -205,7 +240,7 @@ export function espnFeedsWith(
       if (summary) summary.at = now(); // unchanged: the tick reuses the parsed summary
       return null;
     },
-    fetchScoreboard: fetchSb,
+    fetchScoreboard: askScoreboard,
     async fetchPbp() {
       const json = await getSummary();
       let pbp = pbps.get(json);

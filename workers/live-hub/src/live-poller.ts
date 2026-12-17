@@ -354,8 +354,9 @@ export class LivePoller extends DurableObject<Env> {
     if (run === null) return 0; // another cold-start stage next alarm
     // A changed ESPN summary takes five alarms, back to back: fetch, half the
     // parse, the rest of it, convert, then build, save and publish the state.
+    // A due scoreboard is fetched in an alarm before the tick that wants it.
     // Unchanged polls stay one alarm.
-    const fetching = this.last?.phase !== 'PREGAME' && this.last?.phase !== 'FINAL'; // unknown after a cold start: stage it too
+    const fetching = this.last?.phase !== 'FINAL';
     if (fetching && !run.prefetched) {
       const step = await run.espn.prefetch().catch(() => null);
       if (step) {
