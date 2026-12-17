@@ -108,7 +108,7 @@ export async function renderCard(children: React.ReactNode, eyebrow: string) {
           <div style={{ marginLeft: 'auto', fontSize: 20, letterSpacing: '0.16em', textTransform: 'uppercase', color: C.mute }}>{eyebrow}</div>
         </div>
         <div style={{ display: 'flex', flex: 1, flexDirection: 'column', justifyContent: 'center' }}>{children}</div>
-        <div style={{ display: 'flex', fontSize: 20, color: C.dim, letterSpacing: '0.04em' }}>clippers.lukeghanna.com</div>
+        <div style={{ display: 'flex', fontSize: 20, color: C.dim, letterSpacing: '0.04em' }}>clippers.lukehanna.com</div>
       </div>
     ),
     {

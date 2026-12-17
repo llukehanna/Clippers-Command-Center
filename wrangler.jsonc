@@ -3,7 +3,12 @@
   // Clippers Command Center on Cloudflare Workers (free plan), built with
   // OpenNext: `npm run deploy` = opennextjs-cloudflare build + deploy.
   "name": "clippers-command-center",
+  // clippers.lukehanna.com is canonical (since 2026-12). clippers.lukeghanna.com
+  // stays attached: a zone rule on lukeghanna.com 308s it to the new host,
+  // except /__move/* and /sw.js, which still reach this Worker there.
+  // Deploying a custom domain needs Zone > Workers Routes > Edit on both zones.
   "routes": [
+    { "pattern": "clippers.lukehanna.com", "custom_domain": true },
     { "pattern": "clippers.lukeghanna.com", "custom_domain": true }
   ],
   // worker.ts wraps the OpenNext worker (.open-next/worker.js) with the
@@ -39,13 +44,8 @@
   "vars": {
     // Runner + cron route publish here (non-secret). LIVE_HUB_SECRET,
     // CRON_SECRET are Worker secrets (`wrangler secret put`).
-    "LIVE_HUB_URL": "https://live.lukeghanna.com"
+    "LIVE_HUB_URL": "https://live.lukehanna.com"
   },
   "observability": { "enabled": true },
-  // Deployed to workers.dev only for now. At DNS cutover add:
-  // "routes": [
-  //   { "pattern": "clippers.lukeghanna.com", "custom_domain": true },
-  //   { "pattern": "ccc.lukeghanna.com", "custom_domain": true }
-  // ],
   "workers_dev": true
 }

@@ -30,7 +30,7 @@ import { collectSources, type SourceJob } from './lib/media/collect.js';
 import { recordRun, staleSources, staleWarning } from './lib/media/health.js';
 import { escapeAnnotation } from './lib/game-night-logic.js';
 
-const USER_AGENT = 'ClippersCommandCenter/1.0 (+https://clippers.lukeghanna.com)';
+const USER_AGENT = 'ClippersCommandCenter/1.0 (+https://clippers.lukehanna.com)';
 const REDDIT_DEFAULT_USER_AGENT = 'web:clippers-command-center:1.0 (by /u/Comfortable-Gift1443)';
 const REDDIT_SOURCE = 'r/LAClippers';
 const BSKY_SEARCH_SOURCE = 'Bluesky search';

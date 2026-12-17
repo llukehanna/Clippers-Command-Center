@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { blockedReason } from './bot-guard'
 
 const req = (path: string, agent: string, asn?: number) => {
-  const r = new Request(`https://clippers.lukeghanna.com${path}`, { headers: { 'user-agent': agent } }) as Request & { cf?: { asn?: number } }
+  const r = new Request(`https://clippers.lukehanna.com${path}`, { headers: { 'user-agent': agent } }) as Request & { cf?: { asn?: number } }
   if (asn != null) r.cf = { asn }
   return r
 }

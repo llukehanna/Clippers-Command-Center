@@ -11,7 +11,7 @@ interface EyebrowProps {
   className?: string
 }
 
-/** Mono section label with a trailing hairline (lukeghanna.com style). */
+/** Mono section label with a trailing hairline (lukehanna.com style). */
 export function Eyebrow({ children, index, aside, as: Tag = 'h2', className }: EyebrowProps) {
   return (
     <div className={cn('mb-3.5 flex items-center gap-2.5', className)}>

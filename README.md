@@ -1,6 +1,6 @@
 # Clippers Command Center
 
-**Live:** [clippers.lukeghanna.com](https://clippers.lukeghanna.com)
+**Live:** [clippers.lukehanna.com](https://clippers.lukehanna.com)
 
 ![Clippers Command Center home screen](.github/screenshot.webp)
 
@@ -25,7 +25,7 @@ A desktop analytics dashboard for avid LA Clippers fans. Three modes that blend 
 - Tailwind v4 with a small in-house component set (Geist type, Clippers palette), Recharts, `cmdk`
 - **SWR** for client data, `tsx` for ops scripts
 - **Vitest** for unit tests
-- Served at **clippers.lukeghanna.com** from a Cloudflare Worker (`clippers-command-center`, built with [OpenNext](https://opennext.js.org/cloudflare); `ccc.` redirects there); Neon is reached through Hyperdrive; every data job runs on GitHub Actions
+- Served at **clippers.lukehanna.com** from a Cloudflare Worker (`clippers-command-center`, built with [OpenNext](https://opennext.js.org/cloudflare); the old `clippers.lukeghanna.com` and `ccc.lukeghanna.com` redirect there); Neon is reached through Hyperdrive; every data job runs on GitHub Actions
 
 ## Data sources
 

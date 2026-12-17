@@ -3,7 +3,11 @@
 // season feed (/schedule.ics). CRLF line endings, 75-octet folding, text
 // escaping; all-day events when the tip time isn't known.
 
-export const SITE_URL = 'https://clippers.lukeghanna.com';
+export const SITE_URL = 'https://clippers.lukehanna.com';
+
+// Event UIDs keep the old domain on purpose: a UID is an event's identity, so
+// changing it would make every subscribed calendar show each game twice.
+const UID_DOMAIN = 'clippers.lukeghanna.com';
 
 export interface IcsEvent {
   uid: string;
@@ -98,7 +102,7 @@ export function gameIcsEvent(g: IcsGame): IcsEvent {
   const url = `${SITE_URL}${final ? '/history/' : '/schedule/'}${g.game_id}`;
   const description = [g.broadcasts?.length ? `Watch: ${g.broadcasts.join(', ')}` : null, url].filter(Boolean).join('\n');
   return {
-    uid: `ccc-${g.game_id}@clippers.lukeghanna.com`,
+    uid: `ccc-${g.game_id}@${UID_DOMAIN}`,
     start: g.start_time_utc,
     date: g.game_date,
     durationMinutes: 150,

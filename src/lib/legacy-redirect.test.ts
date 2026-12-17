@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { apiAllowed, apiBlocked, legacyRedirect, scheduleFallback } from './legacy-redirect'
 
-const r = (path: string) => legacyRedirect(new URL(`https://clippers.lukeghanna.com${path}`))
+const r = (path: string) => legacyRedirect(new URL(`https://clippers.lukehanna.com${path}`))
 
 describe('legacyRedirect', () => {
   it('maps players index query forms to paths', () => {
@@ -89,7 +89,7 @@ describe('apiBlocked', () => {
 })
 
 describe('scheduleFallback', () => {
-  const u = (p: string) => new URL(`https://clippers.lukeghanna.com${p}`)
+  const u = (p: string) => new URL(`https://clippers.lukehanna.com${p}`)
   it('sends a missing old-season schedule page to History with a temporary (302) redirect', () => {
     expect(scheduleFallback(u('/schedule/22300123'), 404)).toEqual({ location: '/history/22300123', status: 302 })
     expect(scheduleFallback(u('/schedule/22300123/ics'), 404)).toEqual({ location: '/history/22300123', status: 302 })

@@ -7,7 +7,7 @@ import {
   type EdgeCacheStore,
 } from './edge-cache'
 
-const ORIGIN = 'https://clippers.lukeghanna.com'
+const ORIGIN = 'https://clippers.lukehanna.com'
 const TTL = 'public, s-maxage=60, stale-while-revalidate=300'
 
 /** In-memory stand-in for caches.default (keyed by URL, like the Cache API). */

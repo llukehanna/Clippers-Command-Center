@@ -2,8 +2,10 @@
 // Wraps the OpenNext worker that `opennextjs-cloudflare build` writes to
 // .open-next/worker.js with what Vercel used to do at its edge, in order:
 //
-// 1. Host redirects (formerly vercel.json): the old ccc.lukeghanna.com name
-//    301s to the canonical clippers.lukeghanna.com, path and query kept.
+// 1. Host redirects (src/lib/canonical-host.ts): the old ccc.lukeghanna.com
+//    alias 308s to the canonical clippers.lukehanna.com, path and query kept.
+//    clippers.lukeghanna.com is redirected by a Cloudflare zone rule, not
+//    here, and the canonical host is never redirected (no loop).
 // 2. Crawlers that ignore robots.txt are refused (src/lib/bot-guard.ts),
 //    which the Vercel Firewall used to do.
 // 3. Legacy query-string URLs 301 to their path-based pages, and any /api/*
@@ -23,6 +25,7 @@ import { default as openNext } from './.open-next/worker.js'
 import { serveWithEdgeCache, type EdgeCacheStore, type WaitUntil } from './src/lib/edge-cache'
 import { blockedReason, blockedResponse } from './src/lib/bot-guard'
 import { apiBlocked, legacyRedirect, scheduleFallback } from './src/lib/legacy-redirect'
+import { hostRedirect } from './src/lib/canonical-host'
 
 interface OpenNextWorker {
   fetch(request: Request, env: unknown, ctx: WaitUntil): Promise<Response>
@@ -30,15 +33,11 @@ interface OpenNextWorker {
 
 const app = openNext as OpenNextWorker
 
-const CANONICAL_ORIGIN = 'https://clippers.lukeghanna.com'
-const REDIRECT_HOSTS = new Set(['ccc.lukeghanna.com'])
-
 const worker = {
   async fetch(request: Request, env: { CF_VERSION_METADATA?: { id?: string } }, ctx: WaitUntil): Promise<Response> {
     const url = new URL(request.url)
-    if (REDIRECT_HOSTS.has(url.hostname)) {
-      return Response.redirect(`${CANONICAL_ORIGIN}${url.pathname}${url.search}`, 301)
-    }
+    const canonical = hostRedirect(url)
+    if (canonical) return Response.redirect(canonical, 308)
     // Crawlers that ignore robots.txt are refused before Next.js runs (src/lib/bot-guard.ts).
     if (blockedReason(request)) return blockedResponse()
     // Old query-string URLs 301 to their path-based pages (src/lib/legacy-redirect.ts).

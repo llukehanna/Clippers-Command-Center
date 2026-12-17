@@ -54,12 +54,12 @@ describe('gameIcsEvent', () => {
     const e = gameIcsEvent({ ...base, broadcasts: ['KTLA', 'ClipperVision'] });
     expect(e.uid).toBe('ccc-101@clippers.lukeghanna.com');
     expect(e.summary).toBe('LAC @ SAS');
-    expect(e.url).toBe('https://clippers.lukeghanna.com/schedule/101');
-    expect(e.description).toBe('Watch: KTLA, ClipperVision\nhttps://clippers.lukeghanna.com/schedule/101');
+    expect(e.url).toBe('https://clippers.lukehanna.com/schedule/101');
+    expect(e.description).toBe('Watch: KTLA, ClipperVision\nhttps://clippers.lukehanna.com/schedule/101');
   });
   it('puts the result in the summary of a final and links its postgame page', () => {
     const e = gameIcsEvent({ ...base, lac_home: true, status: 'final', lac_score: 113, opp_score: 105 });
     expect(e.summary).toBe('LAC vs SAS · W 113-105');
-    expect(e.url).toBe('https://clippers.lukeghanna.com/history/101');
+    expect(e.url).toBe('https://clippers.lukehanna.com/history/101');
   });
 });

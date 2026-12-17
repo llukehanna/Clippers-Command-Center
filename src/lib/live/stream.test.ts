@@ -30,7 +30,7 @@ describe('stream helpers', () => {
   });
 
   it('builds the socket URL with the canonical numeric game id', () => {
-    expect(hubSocketUrl('wss://live.lukeghanna.com/', '0022600093')).toBe('wss://live.lukeghanna.com/ws/22600093');
+    expect(hubSocketUrl('wss://live.lukehanna.com/', '0022600093')).toBe('wss://live.lukehanna.com/ws/22600093');
   });
 
   it('streams the live game, or the upcoming one before tip', () => {

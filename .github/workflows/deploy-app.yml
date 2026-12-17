@@ -3,8 +3,9 @@ name: Deploy app
 # Prebuilds every page of the Next.js app (spec 2026-11-19 prebuilt-site §5)
 # and deploys it to the Cloudflare Worker `clippers-command-center`
 # (wrangler.jsonc). Needs repo secrets CLOUDFLARE_API_TOKEN (Workers Scripts:
-# Edit; plus Zone DNS: Edit on lukeghanna.com once custom domains are in
-# wrangler.jsonc), CLOUDFLARE_ACCOUNT_ID and DATABASE_URL. Until the Cloudflare
+# Edit, plus Zone > Workers Routes: Edit on both lukehanna.com and
+# lukeghanna.com, which hold its custom domains), CLOUDFLARE_ACCOUNT_ID and
+# DATABASE_URL. Until the Cloudflare
 # token is set, the job still builds and skips the deploy (green).
 #
 # Pages render from a snapshot of loader payloads (.prebuild/payloads) kept in
