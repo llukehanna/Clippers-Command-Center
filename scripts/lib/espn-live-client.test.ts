@@ -2,11 +2,15 @@ import { describe, it, expect, vi } from 'vitest';
 import summary from './__fixtures__/espn-summary-401909920.json';
 import scoreboard from './__fixtures__/espn-scoreboard-20261102.json';
 import {
+  actionsConverter,
   athleteNames,
   injuryLabel,
   isoClock,
+  memoEspnGet,
+  nameIndex,
   nameResolver,
   normalizeName,
+  playsReusingParser,
   toActions,
   toBoxscore,
   toInjuries,
@@ -199,5 +203,134 @@ describe('fallbackFeeds', () => {
     const f = fallbackFeeds(nba, feeds('espn'), true);
     expect(await f.fetchBox('x')).toBe('espn');
     expect(nba.fetchBox).not.toHaveBeenCalled();
+  });
+});
+
+describe('playsReusingParser', () => {
+  const play = (n: number, text = `play ${n}`) =>
+    ({ id: `4019${n}`, sequenceNumber: String(n), text, team: { id: '5' }, participants: [{ athlete: { id: String(n) } }] });
+  const plays = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => play(from + i));
+  // Nested '},{"id":"' (header competitors) and a numeric-id "plays" (videos)
+  // sit outside the plays array, as in real summaries.
+  const doc = (ps: unknown[], score = 10) => ({
+    header: { id: '1', competitions: [{ competitors: [{ id: '5', score }, { id: '19', score: 8 }] }] },
+    boxscore: { teams: [{ team: { id: '5' } }] },
+    videos: [{ id: 1, plays: [{ id: 2 }] }],
+    plays: ps,
+    winprobability: [{ playId: '40191' }],
+    news: { articles: [{ id: 3 }] },
+  });
+
+  it('equals JSON.parse across appended, rewritten, reordered and removed plays', () => {
+    const parse = playsReusingParser();
+    const reordered = (ps: unknown[]) => {
+      const { news, ...rest } = doc(ps);
+      return { news, ...rest }; // a different key follows plays
+    };
+    const steps = [
+      doc(plays(1, 20)),
+      doc(plays(1, 23)),
+      doc([...plays(1, 20), play(21, 'corrected'), ...plays(22, 23)]),
+      reordered([...plays(1, 20), play(21, 'corrected'), ...plays(22, 24)]),
+      doc(plays(1, 22), 12),
+      doc(plays(1, 22), 14),
+      doc([]),
+      doc(plays(1, 5)),
+      { header: { id: '1' } },
+    ];
+    for (const step of steps) expect(parse(JSON.stringify(step))).toEqual(step);
+  });
+
+  it('splits the work over begin() and finish() with the same result', () => {
+    const parse = playsReusingParser();
+    expect(parse.begin(JSON.stringify(doc(plays(1, 20))))).toBe(false); // nothing to reuse yet: parsed in full
+    parse.finish();
+    const next = doc([...plays(1, 19), play(20, 'corrected'), ...plays(21, 25)], 30);
+    expect(parse.begin(JSON.stringify(next))).toBe(true);
+    expect(parse.finish()).toEqual(next);
+    expect(() => parse.finish()).toThrow();
+  });
+
+  it('reuses the play objects before the first changed play', () => {
+    const parse = playsReusingParser();
+    type Doc = { plays: unknown[] };
+    const a = parse(JSON.stringify(doc(plays(1, 20)))) as Doc;
+    const b = parse(JSON.stringify(doc(plays(1, 23)))) as Doc;
+    expect(b.plays[19]).toBe(a.plays[19]);
+    const c = parse(JSON.stringify(doc([...plays(1, 20), play(21, 'corrected'), ...plays(22, 23)]))) as Doc;
+    expect(c.plays[19]).toBe(b.plays[19]);
+    expect(c.plays[20]).not.toBe(b.plays[20]);
+    expect(c.plays[20]).toEqual(play(21, 'corrected'));
+  });
+});
+
+describe('memoEspnGet', () => {
+  it('fetches ahead without parsing, parses the held body on get, and keeps unchanged bodies', async () => {
+    let body = JSON.stringify({ a: 1 });
+    const fetchMock = vi.fn(async () => new Response(body, { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const get = memoEspnGet();
+      expect(await get.fetchAhead('https://espn.test/x')).toBe(true);
+      const first = await get<{ a: number }>('https://espn.test/x');
+      expect(first).toEqual({ a: 1 });
+      expect(fetchMock).toHaveBeenCalledTimes(1); // get parsed the held body
+      expect(await get.fetchAhead('https://espn.test/x')).toBe(false);
+      expect(await get('https://espn.test/x')).toBe(first); // refetched, same bytes, same object
+      body = JSON.stringify({ a: 2 });
+      expect(await get.fetchAhead('https://espn.test/x')).toBe(true);
+      expect(await get('https://espn.test/x')).toEqual({ a: 2 });
+      body = JSON.stringify({ a: 3 });
+      expect(get.parseAhead('https://espn.test/x')).toBe(false); // nothing held
+      expect(await get.fetchAhead('https://espn.test/x')).toBe(true);
+      expect(get.parseAhead('https://espn.test/x')).toBe(true);
+      expect(get.parseAhead('https://espn.test/x')).toBe(false); // already begun
+      const calls = fetchMock.mock.calls.length;
+      expect(await get('https://espn.test/x')).toEqual({ a: 3 });
+      expect(fetchMock).toHaveBeenCalledTimes(calls);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+describe('nameIndex', () => {
+  it('indexes a slice per step and resolves like the whole map, later rows winning', () => {
+    const rows = ['1\tNikola Jokić', '2\tKris Dunn', '3\tNikola Jokic' /* same name, later row */].join('\n');
+    const index = nameIndex(rows);
+    expect(index.step(2)).toBe(false);
+    expect(index.step(2)).toBe(true);
+    const resolve = index.resolver();
+    expect(resolve('9', 'Nikola Jokić')).toBe(3);
+    expect(resolve('8', 'Kris Dunn Jr.')).toBe(2);
+    expect(resolve('7', 'Nobody')).toBe(-7);
+    expect(nameIndex(rows).resolver()('9', 'Nikola Jokic')).toBe(3); // resolver() finishes the rest
+  });
+});
+
+describe('actionsConverter', () => {
+  it('matches toActions and reuses the actions of unchanged play objects', () => {
+    const convert = actionsConverter();
+    const names = athleteNames(json);
+    const everyone: typeof resolve = (id) => Number(id) || 1; // every player resolves
+    const first = convert(json, everyone, names);
+    expect(first).toEqual(toActions(json, everyone, names));
+    const plays = json.plays!;
+    const next: EspnSummaryJson = { ...json, plays: [...plays.slice(0, -1), { ...plays[plays.length - 1], text: 'changed' }] };
+    const second = convert(next, everyone, names);
+    expect(second).toEqual(toActions(next, everyone, names));
+    expect(second[0]).toBe(first[0]);
+    expect(second[second.length - 1]).not.toBe(first[first.length - 1]);
+  });
+
+  it('converts again a play whose player did not resolve', () => {
+    const convert = actionsConverter();
+    const names = athleteNames(json);
+    let known = false;
+    const late: typeof resolve = (id) => (known ? 7 : -Number(id || 0));
+    const a = convert(json, late, names).filter((x) => x.personId !== 0);
+    expect(a.every((x) => x.personId < 0)).toBe(true);
+    known = true;
+    expect(convert(json, late, names).filter((x) => x.personId !== 0).every((x) => x.personId === 7)).toBe(true);
   });
 });

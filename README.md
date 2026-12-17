@@ -16,7 +16,7 @@ A desktop analytics dashboard for avid LA Clippers fans. Three modes that blend 
 
 **Real-time without flicker.** The live page uses SWR over a Next.js API that merges a short-lived cache with snapshots written by a background poller. Stale reads surface a banner instead of silently serving old numbers.
 
-**One operator, full pipeline.** Schedule sync, odds sync, live polling, finalization, league ingest, stat computation, and insight generation all run as separate scripts, all scheduled by GitHub Actions (live polling is a game-night runner that polls every 12s during Clippers games) — no hosted workflow engine, no queue, no magic.
+**One operator, full pipeline.** Schedule sync, odds sync, live polling, finalization, league ingest, stat computation, and insight generation all run as separate scripts, scheduled by GitHub Actions, except live polling: a Cloudflare Durable Object (`workers/live-hub`) polls every 2–30 s during Clippers games and starts the post-game pipeline at the buzzer — no hosted workflow engine, no queue, no magic.
 
 ## Stack
 
@@ -101,7 +101,7 @@ Data-pipeline scripts:
 ```bash
 npm run sync-schedule        # schedule from BDL
 npm run sync-odds            # Vegas odds
-npm run poll-live            # game-night live poller (GitHub Actions: game-night.yml)
+npm run poll-live            # game-night live poller, manual fallback (GitHub Actions: game-night.yml; normally workers/live-hub)
 npm run backfill-schedule-nba          # attach official NBA game ids to Clippers games
 npm run sync-league-games              # every NBA game from the last 3 days (nightly)
 npm run sync-league-games -- --season=2025-26   # load a whole past season, league-wide

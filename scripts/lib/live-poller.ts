@@ -78,6 +78,19 @@ export function createPoller(
   // lose the signal that a refetch is still owed.
   let boxDue = false;
   const moments = new Set<string>();
+  // The last state built and what it was built from. A tick whose inputs are
+  // the very same objects (the feeds return the same references when nothing
+  // changed) reuses it instead of rebuilding and re-hashing: most ESPN polls
+  // see an unchanged body, and CPU is tight on the Workers poller.
+  let built: {
+    sbGames: ScoreboardGame[];
+    sbGame: ScoreboardGame;
+    box: BoxscoreGame | null;
+    actions: PlayByPlayAction[];
+    phase: LivePhase;
+    body: ReturnType<typeof buildLiveState>;
+    fp: string;
+  } | null = null;
 
   const started = () => Math.max(sbGame?.gameStatus ?? 0, box?.gameStatus ?? 0) >= 2;
 
@@ -188,8 +201,26 @@ export function createPoller(
     }
     const delayMs = nextDelayMs({ phase, phaseSince, now, failures: 0, notBeforeMs: notBefore, random: deps.random });
 
-    const body = buildLiveState({ sbGame, sbGames, box, actions, phase, nextMs: delayMs, now, model });
-    const fp = fingerprint(body);
+    let body: ReturnType<typeof buildLiveState>;
+    let fp: string;
+    if (built && built.sbGames === sbGames && built.sbGame === sbGame && built.box === box && built.actions === actions && built.phase === phase) {
+      // Same inputs: the same state, only fetched now. buildLiveState's only
+      // time inputs are fetched_at and observed_at (= fetched_at when the
+      // header is ahead of play-by-play), and fingerprint ignores both.
+      const fetchedAt = new Date(now).toISOString();
+      const prev = built.body;
+      body = {
+        ...prev,
+        fetched_at: fetchedAt,
+        observed_at: prev.observed_at === prev.fetched_at ? fetchedAt : prev.observed_at,
+        cadence: { phase, next_ms: delayMs },
+      };
+      fp = built.fp;
+    } else {
+      body = buildLiveState({ sbGame, sbGames, box, actions, phase, nextMs: delayMs, now, model });
+      fp = fingerprint(body);
+      built = { sbGames, sbGame, box, actions, phase, body, fp };
+    }
     let saved = false;
     if (fp !== savedFp || now - savedAt >= HEARTBEAT_MS) {
       seq += 1;

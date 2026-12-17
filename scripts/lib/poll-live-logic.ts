@@ -92,10 +92,17 @@ const OVERTIME_PERIOD_SECONDS = 5 * 60;
 
 /** "PT04M32.00S" → 272 (seconds remaining in the period); '' → 0. */
 export function clockSecondsRemaining(isoClock: string | null | undefined): number {
-  const m = /PT(?:(\d+)M)?(?:([\d.]+)S)?/.exec(isoClock ?? '');
-  if (!m || (!m[1] && !m[2])) return 0;
-  return Number(m[1] ?? 0) * 60 + Math.floor(Number(m[2] ?? 0));
+  const key = isoClock ?? '';
+  let sec = clockSecs.get(key); // memoized: see clockToSecondsRemaining
+  if (sec === undefined) {
+    const m = /PT(?:(\d+)M)?(?:([\d.]+)S)?/.exec(key);
+    sec = !m || (!m[1] && !m[2]) ? 0 : Number(m[1] ?? 0) * 60 + Math.floor(Number(m[2] ?? 0));
+    if (clockSecs.size >= 10_000) clockSecs.clear();
+    clockSecs.set(key, sec);
+  }
+  return sec;
 }
+const clockSecs = new Map<string, number>();
 
 /** Seconds of game time elapsed at (period, clock). Overtime periods are 5 minutes. */
 export function gameElapsedSeconds(period: number, isoClock: string | null | undefined): number {

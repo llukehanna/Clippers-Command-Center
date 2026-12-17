@@ -21,11 +21,12 @@ describe('workflow invariants', () => {
     expect(t).toMatch(new RegExp(`workflow: ${f.replace('.', '\\.')}, hours: ${hours} }`));
     expect(t).toContain("needs.guard.outputs.skip != 'true'");
   });
-  it('game-night: one runner at a time, newest pending wins, no inputs (a dispatched restart is harmless)', () => {
+  it('game-night: dispatch only (live polling is on Cloudflare), one runner per mode', () => {
     const t = wf('game-night.yml');
-    expect(t).toMatch(/concurrency:\n\s+group: game-night\n\s+cancel-in-progress: false/);
-    expect(t).toMatch(/workflow_dispatch:\n\npermissions/);
-    expect(t).toContain("- cron: '20 15-23 * * *'");
+    expect(t).not.toMatch(/^\s*schedule:/m);
+    expect(t).toMatch(/concurrency:\n\s+group: game-night-\$\{\{ inputs\.mode \|\| 'live' \}\}\n\s+cancel-in-progress: false/);
+    expect(t).toMatch(/options: \[live, pregame\]/);
+    expect(t).toContain("GAME_NIGHT_MODE: ${{ inputs.mode || 'live' }}");
   });
   it('post-game, sync-odds and sync-schedule never run two at once', () => {
     for (const [f, g] of [['post-game.yml', 'post-game'], ['sync-odds.yml', 'sync-odds'], ['sync-schedule.yml', 'sync-schedule']])

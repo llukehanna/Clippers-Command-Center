@@ -1,13 +1,28 @@
 {
   "compilerOptions": {
     "target": "es2024",
-    "lib": ["es2024"],
+    "lib": [
+      "es2024"
+    ],
     "module": "es2022",
     "moduleResolution": "bundler",
     "strict": true,
     "noEmit": true,
     "skipLibCheck": true,
-    "types": ["@cloudflare/vitest-plugin/types"]
+    "types": [
+      "@cloudflare/vitest-plugin/types",
+      "node"
+    ],
+    "paths": {
+      "postgres": [
+        "./node_modules/postgres"
+      ]
+    }
   },
-  "include": ["src", "test", "worker-configuration.d.ts", "vitest.config.ts"]
+  "include": [
+    "src",
+    "test",
+    "worker-configuration.d.ts",
+    "vitest.config.ts"
+  ]
 }

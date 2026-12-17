@@ -5,7 +5,7 @@ export default defineConfig({
   plugins: [
     cloudflareTest({
       wrangler: { configPath: './wrangler.jsonc' },
-      miniflare: { bindings: { LIVE_HUB_SECRET: 'test-secret' } },
+      miniflare: { bindings: { LIVE_HUB_SECRET: 'test-secret', LIVE_ARM_SECRET: 'arm-secret' } },
     }),
   ],
 });

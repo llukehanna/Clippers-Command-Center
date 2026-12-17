@@ -1,8 +1,8 @@
 // app/api/cron/poll-live/route.ts
 // On-demand live poll: one live poller tick per request (writes live_state).
-// The scheduled live pipeline is the game-night runner
-// (.github/workflows/game-night.yml → scripts/game-night.ts, adaptive cadence); this
-// route remains for manual/external triggers with `Authorization: Bearer $CRON_SECRET`.
+// The scheduled live pipeline is the live hub's LivePoller Durable Object
+// (workers/live-hub/src/live-poller.ts, adaptive cadence); this route remains
+// for manual/external triggers with `Authorization: Bearer $CRON_SECRET`.
 //
 // When the scoreboard reports Final, the games row is marked 'final'; box scores
 // are written by the runner or the nightly post-game pipeline.

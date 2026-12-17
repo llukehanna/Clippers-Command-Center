@@ -54,10 +54,19 @@ export function parseNBAClock(isoClock: string): string {
  * Returns 0 for empty string or invalid input.
  */
 export function clockToSecondsRemaining(isoClock: string): number {
-  const match = isoClock.match(/PT(\d+)M([\d.]+)S/);
-  if (!match) return 0;
-  return parseInt(match[1], 10) * 60 + Math.floor(parseFloat(match[2]));
+  // Memoized: the live poller's state build reads every action's clock several
+  // times per tick, and a game has only a few hundred distinct clock strings.
+  let sec = clockSecs.get(isoClock);
+  if (sec === undefined) {
+    const match = isoClock.match(/PT(\d+)M([\d.]+)S/);
+    sec = match ? parseInt(match[1], 10) * 60 + Math.floor(parseFloat(match[2])) : 0;
+    if (clockSecs.size >= CLOCK_MEMO_MAX) clockSecs.clear();
+    clockSecs.set(isoClock, sec);
+  }
+  return sec;
 }
+const clockSecs = new Map<string, number>();
+const CLOCK_MEMO_MAX = 10_000;
 
 // ── NBA CDN fetch ─────────────────────────────────────────────────────────────
 
