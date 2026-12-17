@@ -17,6 +17,8 @@ import {
   loadPersonIdResolver,
   espnSummaryUrl,
   memoEspnGet,
+  nameIndex,
+  loadPlayerNames,
   toActions,
   toBoxResponse,
   toBoxscore,
@@ -57,36 +59,67 @@ export interface EspnGameContext {
   resolve: PersonIdResolver;
 }
 
-async function loadEspnContext(sql: Sql, gameDbId: string): Promise<EspnGameContext> {
-  const [game] = await sql<{ home: string; away: string; game_date: string }[]>`
-    SELECT h.abbreviation AS home, a.abbreviation AS away, g.game_date::text AS game_date
-    FROM all_games g
-    JOIN teams h ON h.team_id = g.home_team_id
-    JOIN teams a ON a.team_id = g.away_team_id
-    WHERE g.game_id = ${gameDbId}::bigint
-  `;
-  if (!game) throw new Error(`game ${gameDbId} not found`);
-  return { homeTricode: game.home, awayTricode: game.away, gameDate: game.game_date, resolve: await loadPersonIdResolver(sql) };
+const NAME_SLICE = 1_000;
+
+/**
+ * The game context, loadable in steps for the Workers poller: step() runs the
+ * queries, then indexes the players' names a slice per call, and resolves
+ * true when done; load() finishes whatever is left.
+ */
+function espnContextSteps(sql: Sql, gameDbId: string) {
+  let loaded: { game: { home: string; away: string; game_date: string }; index: ReturnType<typeof nameIndex> } | null = null;
+  async function query() {
+    const [game] = await sql<{ home: string; away: string; game_date: string }[]>`
+      SELECT h.abbreviation AS home, a.abbreviation AS away, g.game_date::text AS game_date
+      FROM all_games g
+      JOIN teams h ON h.team_id = g.home_team_id
+      JOIN teams a ON a.team_id = g.away_team_id
+      WHERE g.game_id = ${gameDbId}::bigint
+    `;
+    if (!game) throw new Error(`game ${gameDbId} not found`);
+    loaded = { game, index: nameIndex(await loadPlayerNames(sql)) };
+    return loaded;
+  }
+  return {
+    async step(): Promise<boolean> {
+      if (!loaded) {
+        await query();
+        return false;
+      }
+      return loaded.index.step(NAME_SLICE);
+    },
+    async load(): Promise<EspnGameContext> {
+      const { game, index } = loaded ?? (await query());
+      return { homeTricode: game.home, awayTricode: game.away, gameDate: game.game_date, resolve: index.resolver() };
+    },
+  };
 }
 
 /**
  * ESPN feeds plus two hooks for the Workers poller, which spreads CPU over
  * invocations: prime() loads the game context (players by name) ahead of the
- * first fetch; prefetch() advances a changed summary one step per call:
+ * first fetch, a step per call when the feeds were given one, and resolves
+ * true once it is loaded; prefetch() advances a changed summary one step per call:
  * 'fetched' (body fetched, not parsed), then 'parsed' (parsed and converted,
  * so the tick that follows within ESPN_SUMMARY_REUSE_MS only builds the
  * state). It resolves null when the body is unchanged: the tick reuses the
  * parsed summary.
  */
 export type PrefetchStep = 'fetched' | 'parsed' | null;
-export type EspnFeeds = Feeds & { prime(): Promise<void>; prefetch(): Promise<PrefetchStep> };
+export type EspnFeeds = Feeds & { prime(): Promise<boolean>; prefetch(): Promise<PrefetchStep> };
 
 export function espnFeeds(sql: Sql, gameDbId: string, nbaGameId: string, now: () => number = Date.now): EspnFeeds {
-  return espnFeedsWith(() => loadEspnContext(sql, gameDbId), nbaGameId, now);
+  const context = espnContextSteps(sql, gameDbId);
+  return espnFeedsWith(context.load, nbaGameId, now, context.step);
 }
 
 /** ESPN feeds for any game the context names (the dry run uses this for games not in all_games). */
-export function espnFeedsWith(load: () => Promise<EspnGameContext>, nbaGameId: string, now: () => number = Date.now): EspnFeeds {
+export function espnFeedsWith(
+  load: () => Promise<EspnGameContext>,
+  nbaGameId: string,
+  now: () => number = Date.now,
+  primeStep?: () => Promise<boolean>,
+): EspnFeeds {
   let context: Promise<EspnGameContext> | null = null;
   const ctx = () => (context ??= load().catch((err) => {
     context = null; // retry next tick
@@ -140,7 +173,11 @@ export function espnFeedsWith(load: () => Promise<EspnGameContext>, nbaGameId: s
   const boxes = new WeakMap<EspnSummaryJson, ReturnType<typeof toBoxResponse>>();
 
   return {
-    prime: async () => void (await ctx()),
+    async prime() {
+      if (primeStep && !(await primeStep())) return false;
+      await ctx();
+      return true;
+    },
     async prefetch(): Promise<PrefetchStep> {
       if (fetched) {
         fetched = false;

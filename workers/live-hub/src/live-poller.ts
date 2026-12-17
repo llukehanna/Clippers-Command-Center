@@ -156,7 +156,14 @@ const log = (msg: string) => console.log(`[poller] ${msg}`);
 export class LivePoller extends DurableObject<Env> {
   private run: Runtime | null = null;
   /** A runtime under construction: the cold start is spread over alarms (CPU per invocation). */
-  private building: { gameDbId: string; sql: Sql; seq: number; model: Awaited<ReturnType<typeof loadModelContext>>; espn?: EspnFeeds } | null = null;
+  private building: {
+    gameDbId: string;
+    sql: Sql;
+    seq: number;
+    model?: Awaited<ReturnType<typeof loadModelContext>>; // undefined until loaded
+    espn?: EspnFeeds;
+    primed?: boolean;
+  } | null = null;
   private last: TickSummary | null = null;
   private keepWarm: ReturnType<typeof setTimeout> | null = null;
 
@@ -348,7 +355,7 @@ export class LivePoller extends DurableObject<Env> {
     // A changed ESPN summary takes three alarms, back to back: fetch, then
     // parse and convert, then build, save and publish the state, so no
     // invocation does two of them. Unchanged polls stay one alarm.
-    const fetching = this.last?.phase != null && this.last.phase !== 'PREGAME' && this.last.phase !== 'FINAL';
+    const fetching = this.last?.phase !== 'PREGAME' && this.last?.phase !== 'FINAL'; // unknown after a cold start: stage it too
     if (fetching && !run.prefetched) {
       const step = await run.espn.prefetch().catch(() => null);
       if (step) {
@@ -427,8 +434,10 @@ export class LivePoller extends DurableObject<Env> {
 
   /**
    * The in-memory poller, built in stages, one per alarm, so no invocation
-   * does the whole cold start: (1) connect, seq and model inputs; (2) the ESPN
-   * game context (players by name); (3) the first tick. Null while building.
+   * does much of the cold start: (1) connect and read the seq; (2) model
+   * inputs; (3) the ESPN game context, its players' names indexed a slice per
+   * alarm; (4) the poller itself. Null while building; the first tick gets
+   * the next alarm.
    */
   private async runtime(game: GameRecord): Promise<Runtime | null> {
     if (this.run?.gameDbId === game.gameDbId) return this.run;
@@ -437,20 +446,24 @@ export class LivePoller extends DurableObject<Env> {
       await this.closeRun();
       const sql = this.newSql();
       const seq = await loadLiveSeq(sql, game.gameDbId);
-      const model = await loadModelContext(sql, game.gameDbId).catch((err: unknown) => {
+      this.building = { gameDbId: game.gameDbId, sql, seq };
+      return null;
+    }
+    if (b.model === undefined) {
+      b.model = await loadModelContext(b.sql, game.gameDbId).catch((err: unknown) => {
         log(`model inputs unavailable, using defaults: ${(err as Error).message}`);
         return null;
       });
-      this.building = { gameDbId: game.gameDbId, sql, seq, model };
       return null;
     }
-    if (!b.espn) {
-      b.espn = espnFeeds(b.sql, game.gameDbId, game.nbaGameId);
-      await b.espn.prime();
+    if (!b.primed) {
+      b.espn ??= espnFeeds(b.sql, game.gameDbId, game.nbaGameId);
+      b.primed = await b.espn.prime();
       return null;
     }
     this.building = null;
-    const { sql, seq: initialSeq, model, espn } = b;
+    const { sql, seq: initialSeq, model = null, espn } = b;
+    if (!espn) throw new Error('espn feeds not built');
     const key = gameKey(game.nbaGameId);
     if (!key) throw new Error(`bad nba game id ${game.nbaGameId}`);
     const room = this.env.GAME_ROOM.getByName(game.shadow ? shadowRoomKey(key) : key);
@@ -477,6 +490,6 @@ export class LivePoller extends DurableObject<Env> {
     const poller = createPoller(game.nbaGameId, game.tipMs, deps, initialSeq, model ?? undefined);
     log(`poller ready for game ${game.gameDbId} from seq ${initialSeq}${model ? '' : ' (default model)'}`);
     this.run = { gameDbId: game.gameDbId, espn, sql, poller, hub, finalAttempts: 0, notListedSince: null, saves: 0, prefetched: false };
-    return this.run;
+    return null; // the first tick gets an alarm of its own
   }
 }

@@ -152,15 +152,38 @@ export function nameResolver(byName: Map<string, number>): PersonIdResolver {
   return (espnId, displayName) => byName.get(normalizeName(displayName)) ?? -Number(espnId || 0);
 }
 
-/** ESPN athlete → NBA personId by name, from the players table. */
-export async function loadPersonIdResolver(sql: Sql): Promise<PersonIdResolver> {
-  // Active, recently updated rows win a (rare) name collision.
-  const players = await sql<{ nba_person_id: number; display_name: string }[]>`
+export interface PlayerName {
+  nba_person_id: number;
+  display_name: string;
+}
+
+/** The players table's names, ordered so active, recently updated rows win a (rare) name collision. */
+export function loadPlayerNames(sql: Sql): Promise<PlayerName[]> {
+  return sql<PlayerName[]>`
     SELECT nba_person_id, display_name FROM players
     WHERE nba_person_id IS NOT NULL
     ORDER BY is_active, updated_at
   `;
-  return nameResolver(new Map(players.map((p) => [normalizeName(p.display_name), p.nba_person_id])));
+}
+
+/**
+ * The players-by-name index behind a resolver, built a slice per step(n) so
+ * no single call normalizes all ~4,000 names (the Workers poller's 10 ms CPU
+ * budget). resolver() finishes whatever is left. Later rows win, as above.
+ */
+export function nameIndex(players: readonly PlayerName[]) {
+  const byName = new Map<string, number>();
+  let i = 0;
+  const step = (n: number): boolean => {
+    for (const end = Math.min(players.length, i + n); i < end; i++) byName.set(normalizeName(players[i].display_name), players[i].nba_person_id);
+    return i >= players.length;
+  };
+  return { step, resolver: (): PersonIdResolver => (step(Infinity), nameResolver(byName)) };
+}
+
+/** ESPN athlete → NBA personId by name, from the players table. */
+export async function loadPersonIdResolver(sql: Sql): Promise<PersonIdResolver> {
+  return nameIndex(await loadPlayerNames(sql)).resolver();
 }
 
 // ── Scoreboard ───────────────────────────────────────────────────────────────

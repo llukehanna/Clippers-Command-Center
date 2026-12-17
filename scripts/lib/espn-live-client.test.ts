@@ -6,6 +6,7 @@ import {
   injuryLabel,
   isoClock,
   memoEspnGet,
+  nameIndex,
   nameResolver,
   normalizeName,
   playsReusingParser,
@@ -271,5 +272,23 @@ describe('memoEspnGet', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe('nameIndex', () => {
+  it('indexes a slice per step and resolves like the whole map, later rows winning', () => {
+    const rows = [
+      { nba_person_id: 1, display_name: 'Nikola Jokić' },
+      { nba_person_id: 2, display_name: 'Kris Dunn' },
+      { nba_person_id: 3, display_name: 'Nikola Jokic' }, // same name, later row
+    ];
+    const index = nameIndex(rows);
+    expect(index.step(2)).toBe(false);
+    expect(index.step(2)).toBe(true);
+    const resolve = index.resolver();
+    expect(resolve('9', 'Nikola Jokić')).toBe(3);
+    expect(resolve('8', 'Kris Dunn Jr.')).toBe(2);
+    expect(resolve('7', 'Nobody')).toBe(-7);
+    expect(nameIndex(rows).resolver()('9', 'Nikola Jokic')).toBe(3); // resolver() finishes the rest
   });
 });
