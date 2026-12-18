@@ -42,7 +42,7 @@ jobs:
 
       - run: npm ci
 
-      # The last write's item hash and roster names (cache keys are per run;
+      # Fingerprints of the items recent writes stored, and roster names (cache keys are per run;
       # the prefix picks the newest). A miss just means this run writes.
       - name: Restore last write
         uses: actions/cache/restore@v6

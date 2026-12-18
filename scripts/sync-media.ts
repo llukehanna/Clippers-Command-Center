@@ -17,9 +17,10 @@
 // does. --dry-run fetches and reports without writing and opens no DB connection
 // (it still needs DATABASE_URL set: lib/db.ts exits without it).
 // Skip: MEDIA_STATE_FILE (restored from the Actions cache by sync-media.yml)
-// holds the last write's item hash and the roster names. When this run fetched
-// the same items and that write is under 3 hours old, the run ends without
-// opening a DB connection, so Neon stays asleep (lib/media/run-state.ts).
+// holds fingerprints of the items recent writes stored, and the roster names.
+// When every item this run fetched is among them and the last write is under
+// 3 hours old, the run ends without opening a DB connection, so Neon stays
+// asleep (lib/media/run-state.ts).
 // Writes touch only rows whose values changed.
 //
 // Run via: npm run sync-media [-- --dry-run]
@@ -36,7 +37,7 @@ import { buildClippersMatcher } from './lib/media/relevance.js';
 import { collectSources, type SourceJob } from './lib/media/collect.js';
 import { recordRun, staleSources, staleWarning } from './lib/media/health.js';
 import { escapeAnnotation } from './lib/game-night-logic.js';
-import { cachedRoster, canSkipWrite, mediaHash, parseRunState, type MediaRunState } from './lib/media/run-state.js';
+import { cachedRoster, canSkipWrite, itemHashes, nextRows, parseRunState, type MediaRunState } from './lib/media/run-state.js';
 
 const USER_AGENT = 'ClippersCommandCenter/1.0 (+https://clippers.lukehanna.com)';
 const REDDIT_DEFAULT_USER_AGENT = 'web:clippers-command-center:1.0 (by /u/Comfortable-Gift1443)';
@@ -125,9 +126,9 @@ async function main() {
   const okSources = results.filter((r) => r.status === 'ok').length;
 
   // Nothing new since the last write: leave the database (and Neon) alone.
-  const hash = mediaHash(dedupeItems(collected));
-  if (!dryRun && okSources > 0 && canSkipWrite(state, hash, started)) {
-    log(`same ${dedupeItems(collected).length} item(s) as the write at ${state!.writtenAt}; skipping the database`);
+  const rows = itemHashes(dedupeItems(collected));
+  if (!dryRun && okSources > 0 && canSkipWrite(state, rows, started)) {
+    log(`all ${rows.length} item(s) already stored (last write ${state!.writtenAt}); skipping the database`);
     await sql.end();
     return;
   }
@@ -184,7 +185,7 @@ async function main() {
           rosterAt = state?.rosterAt ?? new Date(0).toISOString();
         }
       }
-      saveState(stateFile, { hash, writtenAt: started.toISOString(), roster, rosterAt });
+      saveState(stateFile, { rows: nextRows(state, rows), writtenAt: started.toISOString(), roster, rosterAt });
     }
   }
   await sql.end();
