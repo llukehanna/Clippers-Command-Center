@@ -5,11 +5,13 @@ name: Sync Media
 # when news barely moves and nobody is reading), because GitHub drops most
 # scheduled runs and workflow_dispatch is never dropped.
 #
-# Neon Free budgets 100 compute-hours a month and every sync keeps the
-# database awake for at least 5 minutes. The cadence (and so the Neon wakes)
-# is unchanged from the old hourly loop, and there is no GitHub cron: a
-# duplicate run would be an extra wake. cron-hub is the only scheduler: if
-# it stops, /news goes stale until it is back (or a manual run).
+# Neon Free budgets 100 compute-hours a month and every sync that touches the
+# database keeps it awake for at least 5 minutes. A run whose fetched items
+# match the last write (kept in the Actions cache below, never in Neon) skips
+# the database entirely; the same items still write every 3 hours to refresh
+# engagement counts (scripts/lib/media/run-state.ts). There is no GitHub
+# cron: a duplicate run would be an extra wake. cron-hub is the only
+# scheduler: if it stops, /news goes stale until it is back (or a manual run).
 on:
   workflow_dispatch:
     inputs:
@@ -40,13 +42,32 @@ jobs:
 
       - run: npm ci
 
+      # The last write's item hash and roster names (cache keys are per run;
+      # the prefix picks the newest). A miss just means this run writes.
+      - name: Restore last write
+        uses: actions/cache/restore@v6
+        with:
+          path: .media-state
+          key: media-state-${{ github.run_id }}
+          restore-keys: media-state-
+
       - name: Sync media
+        id: sync
         run: npm run sync-media -- $DRY_RUN_FLAG
         env:
           DRY_RUN_FLAG: ${{ inputs.dry_run == 'true' && '--dry-run' || '' }}
+          MEDIA_STATE_FILE: .media-state/state.json
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           REDDIT_CLIENT_ID: ${{ secrets.REDDIT_CLIENT_ID }}
           REDDIT_CLIENT_SECRET: ${{ secrets.REDDIT_CLIENT_SECRET }}
           REDDIT_USER_AGENT: ${{ secrets.REDDIT_USER_AGENT }}
           BSKY_HANDLE: ${{ secrets.BSKY_HANDLE }}
           BSKY_APP_PASSWORD: ${{ secrets.BSKY_APP_PASSWORD }}
+
+      # Only a run that wrote changes the file; a skipped run saves nothing.
+      - name: Save last write
+        if: success() && steps.sync.outputs.state_saved == 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: .media-state
+          key: media-state-${{ github.run_id }}-${{ github.run_attempt }}

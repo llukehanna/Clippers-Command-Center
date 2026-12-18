@@ -1,6 +1,7 @@
 // scripts/lib/media/store.ts
 // media_items writes. A lower priority number replaces an existing story's
-// source/url/title; engagement and comment counts always refresh.
+// source/url/title; engagement and comment counts always refresh. A row whose
+// values would not change is left alone (no update, no new row version).
 import { sql as rootSql } from '../db.js';
 import type { Db } from '../upserts.js';
 import { isHttpUrl, MEDIA_RETENTION_DAYS } from './normalize.js';
@@ -40,6 +41,15 @@ export async function upsertMediaItems(items: MediaItemInput[], db: Db = rootSql
       priority      = LEAST(EXCLUDED.priority, media_items.priority),
       feed_rank     = EXCLUDED.feed_rank,
       fetched_at    = now()
+    WHERE (media_items.engagement, media_items.comments, media_items.thumbnail_url, media_items.source,
+           media_items.url, media_items.title, media_items.author, media_items.priority, media_items.feed_rank)
+      IS DISTINCT FROM
+          (EXCLUDED.engagement, EXCLUDED.comments, COALESCE(EXCLUDED.thumbnail_url, media_items.thumbnail_url),
+           CASE WHEN EXCLUDED.priority < media_items.priority THEN EXCLUDED.source ELSE media_items.source END,
+           CASE WHEN EXCLUDED.priority < media_items.priority THEN EXCLUDED.url ELSE media_items.url END,
+           CASE WHEN EXCLUDED.priority < media_items.priority THEN EXCLUDED.title ELSE media_items.title END,
+           CASE WHEN EXCLUDED.priority < media_items.priority THEN EXCLUDED.author ELSE media_items.author END,
+           LEAST(EXCLUDED.priority, media_items.priority), EXCLUDED.feed_rank)
   `;
   return result.count;
 }
@@ -53,9 +63,14 @@ export async function pruneMedia(db: Db = rootSql, now: Date = new Date()): Prom
 /**
  * Clears stale ranks before a fresh Reddit fetch is upserted, so a post that
  * fell out of the hot list this run doesn't keep last run's feed_rank.
+ * `keep`: the dedup keys about to be upserted, which set their own rank, so
+ * their rows aren't written twice.
  */
-export async function clearFeedRanks(source: string, db: Db = rootSql): Promise<number> {
-  const result = await db`UPDATE media_items SET feed_rank = NULL WHERE source = ${source} AND feed_rank IS NOT NULL`;
+export async function clearFeedRanks(source: string, keep: readonly string[] = [], db: Db = rootSql): Promise<number> {
+  const result = await db`
+    UPDATE media_items SET feed_rank = NULL
+    WHERE source = ${source} AND feed_rank IS NOT NULL AND NOT (dedup_key = ANY(${keep as string[]}::text[]))
+  `;
   return result.count;
 }
 

@@ -16,8 +16,15 @@
 // ::warning. One failing source doesn't fail the run; all sources failing
 // does. --dry-run fetches and reports without writing and opens no DB connection
 // (it still needs DATABASE_URL set: lib/db.ts exits without it).
+// Skip: MEDIA_STATE_FILE (restored from the Actions cache by sync-media.yml)
+// holds the last write's item hash and the roster names. When this run fetched
+// the same items and that write is under 3 hours old, the run ends without
+// opening a DB connection, so Neon stays asleep (lib/media/run-state.ts).
+// Writes touch only rows whose values changed.
 //
 // Run via: npm run sync-media [-- --dry-run]
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { sql } from './lib/db.js';
 import { FEEDS, parseFeed } from './lib/media/rss.js';
 import { fetchRedditHot, fetchRedditRss, redditToItems, redditRssToItems } from './lib/media/reddit.js';
@@ -29,6 +36,7 @@ import { buildClippersMatcher } from './lib/media/relevance.js';
 import { collectSources, type SourceJob } from './lib/media/collect.js';
 import { recordRun, staleSources, staleWarning } from './lib/media/health.js';
 import { escapeAnnotation } from './lib/game-night-logic.js';
+import { cachedRoster, canSkipWrite, mediaHash, parseRunState, type MediaRunState } from './lib/media/run-state.js';
 
 const USER_AGENT = 'ClippersCommandCenter/1.0 (+https://clippers.lukehanna.com)';
 const REDDIT_DEFAULT_USER_AGENT = 'web:clippers-command-center:1.0 (by /u/Comfortable-Gift1443)';
@@ -42,20 +50,38 @@ async function fetchText(url: string): Promise<string> {
   return res.text();
 }
 
+function readStateFile(file: string | undefined): string | null {
+  if (!file || !existsSync(file)) return null;
+  try {
+    return readFileSync(file, 'utf8');
+  } catch {
+    return null;
+  }
+}
+
 async function main() {
   const dryRun = process.argv.includes('--dry-run');
+  const started = new Date();
+  const stateFile = process.env.MEDIA_STATE_FILE || undefined;
+  const state = parseRunState(readStateFile(stateFile));
 
-  // The roster (a DB read) loads lazily, the first time an author feed needs
-  // relevance, so the connection opens after the plain HTTP fetches. A dry run
-  // never touches the DB: relevance then uses the team name only.
+  // Roster names for author-feed relevance: the cached copy when recent,
+  // else a DB read, made lazily the first time an author feed needs it, so the
+  // connection opens after the plain HTTP fetches. A dry run never touches the
+  // DB: relevance then uses the team name only.
+  const cached = dryRun ? null : cachedRoster(state, started);
+  let rosterFromDb: string[] | null = null;
   let matcher: Promise<(text: string) => boolean> | undefined;
   const getMatcher = (): Promise<(text: string) => boolean> => (matcher ??= (async () => {
     let rosterNames: string[] = [];
     if (dryRun) {
       log('dry run: relevance uses the team name only (no DB)');
+    } else if (cached) {
+      rosterNames = cached;
+      log(`roster: ${rosterNames.length} name(s), cached`);
     } else {
       try {
-        rosterNames = await loadRosterNames();
+        rosterNames = rosterFromDb = await loadRosterNames();
       } catch (err) {
         log(`roster unavailable (${(err as Error).message}); relevance uses the team name only`);
       }
@@ -98,6 +124,14 @@ async function main() {
   if (collected.length < collectedAll.length) log(`dropped ${collectedAll.length - collected.length} promo/betting item(s)`);
   const okSources = results.filter((r) => r.status === 'ok').length;
 
+  // Nothing new since the last write: leave the database (and Neon) alone.
+  const hash = mediaHash(dedupeItems(collected));
+  if (!dryRun && okSources > 0 && canSkipWrite(state, hash, started)) {
+    log(`same ${dedupeItems(collected).length} item(s) as the write at ${state!.writtenAt}; skipping the database`);
+    await sql.end();
+    return;
+  }
+
   // Health is recorded before the all-failed check below, so a total outage is still on record.
   if (!dryRun) {
     try {
@@ -132,12 +166,39 @@ async function main() {
     // this run actually got Reddit posts back. An empty/failed batch (Reddit
     // down, a block page) must not wipe every stored rank.
     const redditCount = results.find((r) => r.source === redditSource)?.count ?? 0;
-    if (redditCount > 0) await clearFeedRanks(REDDIT_SOURCE);
+    if (redditCount > 0) await clearFeedRanks(REDDIT_SOURCE, items.map((i) => i.dedupKey));
     const written = await upsertMediaItems(items);
     const pruned = await pruneMedia();
-    log(`upserted ${written}, pruned ${pruned}`);
+    log(`wrote ${written} new or changed row(s), pruned ${pruned}`);
+    if (stateFile) {
+      // The DB is awake anyway: refresh the cached roster for the next runs
+      // (on a failed read, keep the old copy and its age).
+      // (A cast: TS can't see getMatcher's closure assign it.)
+      let roster = rosterFromDb as string[] | null;
+      let rosterAt = new Date().toISOString();
+      if (!roster) {
+        try {
+          roster = await loadRosterNames();
+        } catch {
+          roster = state?.roster ?? [];
+          rosterAt = state?.rosterAt ?? new Date(0).toISOString();
+        }
+      }
+      saveState(stateFile, { hash, writtenAt: started.toISOString(), roster, rosterAt });
+    }
   }
   await sql.end();
+}
+
+function saveState(file: string, next: MediaRunState): void {
+  try {
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, JSON.stringify(next));
+    // sync-media.yml saves the file to the Actions cache only after a write.
+    if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, 'state_saved=true\n');
+  } catch (err) {
+    log(`state not saved (${(err as Error).message}); the next run writes again`);
+  }
 }
 
 main().catch(async (err) => {
