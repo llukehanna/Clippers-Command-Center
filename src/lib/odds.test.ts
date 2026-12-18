@@ -112,4 +112,14 @@ describe('getLatestOdds', () => {
     expect(result?.total_points).toBeNull();
     expect(result?.moneyline_home).toBe(-110);
   });
+
+  it('counts a line as fresh when captured, or confirmed unchanged by sync-odds, within 24 hours', async () => {
+    mockSql.mockResolvedValueOnce([]);
+    await getLatestOdds('42');
+    const [strings, ...values] = mockSql.mock.calls[0] as [string[], ...unknown[]];
+    const text = strings.join('?');
+    expect(text).toMatch(/GREATEST\(\s*captured_at,/);
+    expect(text).toMatch(/> now\(\) - INTERVAL '24 hours'/);
+    expect(values).toContain('odds_sync:confirmed');
+  });
 });

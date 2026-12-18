@@ -1,7 +1,14 @@
 // src/lib/types/odds.ts
 // Shared type definitions for odds integration.
-// Zero runtime imports — pure type declarations only.
+// Zero runtime imports: type declarations plus one shared constant.
 // Importable by both scripts/ and src/ (Phase 9 API routes).
+
+/**
+ * app_kv key: { "<game_id>": ISO time } of the last sync-odds run that saw
+ * each game's line. sync-odds stores a snapshot only when the line changed,
+ * so a stable line stays "fresh" (getLatestOdds) through this confirmation.
+ */
+export const ODDS_CONFIRMED_KEY = 'odds_sync:confirmed';
 
 // ── Query helper return shape ─────────────────────────────────────────────────
 
