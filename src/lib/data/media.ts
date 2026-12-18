@@ -11,6 +11,12 @@ const DEFAULT_LIMIT = 30;
 const MAX_LIMIT = 60;
 /** Newest articles grouped into stories. ~30 arrive a day, so this covers about five days. */
 const ARTICLE_POOL = 150;
+/**
+ * Newest social posts ranked by shapeMedia. Generous (a hot older post must
+ * survive to be ranked by its engagement-decay score), but bounded, so a
+ * burst of posts can't make one render read and rank thousands of rows.
+ */
+const SOCIAL_POOL = 400;
 
 export async function loadMedia(url: URL): Promise<ApiResult> {
   try {
@@ -24,10 +30,10 @@ export async function loadMedia(url: URL): Promise<ApiResult> {
     type Row = Omit<MediaItem, 'published_at'> & { published_at: Date };
 
     // Articles: the newest ARTICLE_POOL rows, whatever the limit, so a story
-    // groups the same way for Home (limit=3) and /news. Social: no row cap — a
-    // hot older post must survive to be ranked by shapeMedia's engagement-decay
-    // score; the 7-day retention window (Docs/migrations/2026-10-media.sql)
-    // already bounds it.
+    // groups the same way for Home (limit=3) and /news. Social: the newest
+    // SOCIAL_POOL rows inside the 7-day retention window
+    // (Docs/migrations/2026-10-media.sql), so a hot older post still gets
+    // ranked by shapeMedia's engagement-decay score.
     const [articleRows, socialRows] = await Promise.all([
       kind === 'social'
         ? Promise.resolve<Row[]>([])
@@ -49,6 +55,7 @@ export async function loadMedia(url: URL): Promise<ApiResult> {
             WHERE published_at > now() - interval '7 days'
               AND kind <> 'article'
             ORDER BY published_at DESC
+            LIMIT ${SOCIAL_POOL}
           `,
     ]);
 
