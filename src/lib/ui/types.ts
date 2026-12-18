@@ -220,6 +220,8 @@ export interface LivePayload {
   cadence?: { phase: LivePhase; next_ms: number } | null
   /** Pre-tip: the game the runner is already watching, so clients can connect early. */
   upcoming?: { nba_game_id: string } | null
+  /** NO_ACTIVE_GAME only: a Clippers game that ended in the last 6 hours, so clients stop polling for it. */
+  finished_game_id?: string | null
   /** Game flow series + markers (Live v2 Plan 3); null before tip. */
   flow?: LiveFlow | null
   /** Model win probability; a model estimate, labeled as one. */

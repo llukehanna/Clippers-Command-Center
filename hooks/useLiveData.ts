@@ -3,7 +3,7 @@
 import * as React from 'react'
 import useSWR from 'swr'
 import { livePollInterval } from '@/src/lib/live-utils'
-import { liveWindowOpen } from '@/src/lib/live-window'
+import { finishedGameOf, liveWindowOpen } from '@/src/lib/live-window'
 import { clientDataUrl } from '@/src/lib/ui/client-data'
 import type { HomePayload, LivePayload } from '@/src/lib/ui/types'
 import { useNow } from '@/hooks/useNow'
@@ -25,6 +25,59 @@ export function payloadReceivedAt(payload: LivePayload): number | undefined {
   return receivedAt.get(payload)
 }
 
+// Games this browser has seen end (a final payload, or NO_ACTIVE_GAME's
+// finished_game_id), kept in localStorage so every tab and later page load
+// stops polling /api/live for them: after the buzzer nothing changes, and
+// each poll that reaches the database keeps Neon awake.
+const FINISHED_KEY = 'ccc:live-finished'
+const MAX_FINISHED = 5
+const finishedListeners = new Set<() => void>()
+
+function readFinishedRaw(): string {
+  try {
+    return window.localStorage.getItem(FINISHED_KEY) ?? ''
+  } catch {
+    return ''
+  }
+}
+
+function parseFinished(raw: string): ReadonlySet<string> {
+  try {
+    const v: unknown = raw ? JSON.parse(raw) : []
+    return new Set(Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [])
+  } catch {
+    return new Set()
+  }
+}
+
+function markFinished(gameId: string): void {
+  const ids = [...parseFinished(readFinishedRaw())]
+  if (ids.includes(gameId)) return
+  try {
+    window.localStorage.setItem(FINISHED_KEY, JSON.stringify([...ids, gameId].slice(-MAX_FINISHED)))
+  } catch {
+    // Private mode or blocked storage: this tab still stops (the payload itself is final).
+  }
+  for (const l of finishedListeners) l()
+}
+
+function subscribeFinished(listener: () => void): () => void {
+  finishedListeners.add(listener)
+  const onStorage = (e: StorageEvent) => {
+    if (e.key === FINISHED_KEY) listener()
+  }
+  window.addEventListener('storage', onStorage)
+  return () => {
+    finishedListeners.delete(listener)
+    window.removeEventListener('storage', onStorage)
+  }
+}
+
+function useFinishedGames(): ReadonlySet<string> {
+  const raw = React.useSyncExternalStore(subscribeFinished, readFinishedRaw, () => '')
+  return React.useMemo(() => parseFinished(raw), [raw])
+}
+
 // Abort hung requests so the page can't sit on its loading skeleton forever.
 const fetcher = (url: string): Promise<LivePayload> =>
   fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) })
@@ -33,7 +86,11 @@ const fetcher = (url: string): Promise<LivePayload> =>
       return res.json() as Promise<LivePayload>
     })
     .then((payload) => {
-      if (payload && typeof payload === 'object') receivedAt.set(payload, Date.now())
+      if (payload && typeof payload === 'object') {
+        receivedAt.set(payload, Date.now())
+        const over = finishedGameOf(payload)
+        if (over) markFinished(over)
+      }
       return payload
     })
 
@@ -67,20 +124,24 @@ const fetchHome = (path: string): Promise<HomePayload> =>
   })
 
 /**
- * Whether a game could be live now: true or false from the prebuilt schedule,
- * null until the schedule (and the clock, after mount) are known. If the
- * schedule can't load, assume a game is near and poll as before.
+ * Whether a game could be live now, from the prebuilt schedule: `near`
+ * counts every scheduled game, `open` leaves out games this browser has seen
+ * end. Each is true or false, null until the schedule (and the clock, after
+ * mount) are known. If the schedule can't load, assume a game is near and
+ * poll as before.
  */
-function useGameNear(): boolean | null {
+function useGameNear(): { near: boolean | null; open: boolean | null } {
   const { data: home, error } = useSWR<HomePayload>('/api/home', fetchHome, {
     revalidateOnFocus: false,
     revalidateIfStale: false,
     dedupingInterval: 60 * 60_000,
   })
   const now = useNow(60_000)
-  if (error) return true
-  if (!home || !now) return null
-  return liveWindowOpen([home.next_game, ...(home.upcoming_schedule ?? [])], now.getTime())
+  const finished = useFinishedGames()
+  if (error) return { near: true, open: true }
+  if (!home || !now) return { near: null, open: null }
+  const games = [home.next_game, ...(home.upcoming_schedule ?? [])]
+  return { near: liveWindowOpen(games, now.getTime()), open: liveWindowOpen(games, now.getTime(), finished) }
 }
 
 /**
@@ -94,15 +155,17 @@ function useGameNear(): boolean | null {
 export function useLiveData(options: UseLiveDataOptions = {}) {
   const follow = options.follow ?? 'chip'
   const whenNoGameNear = options.whenNoGameNear ?? 'skip'
-  const near = useGameNear()
-  // No game near: no polling (the window reopens on its own; useGameNear
-  // re-renders every minute). A payload that shows a game still polls.
-  const quiet = near === false
+  const { near, open } = useGameNear()
+  // No game near, or the near game is over: no polling (the window reopens on
+  // its own; useGameNear re-renders every minute). A payload that shows a game
+  // in progress still polls; a final or "no game" one doesn't.
+  const quiet = open === false
   // Stable identity: SWR's polling effect depends on `refreshInterval` and
   // clears/re-arms its timer whenever it changes, so an inline arrow would
   // reset the countdown on every render (and /live re-renders every 5 s).
   const refreshInterval = React.useCallback(
-    (d?: LivePayload) => (quiet && (!d || d.state === 'NO_ACTIVE_GAME') ? 0 : livePollInterval(d, follow)),
+    (d?: LivePayload) =>
+      quiet && (!d || d.state === 'NO_ACTIVE_GAME' || d.game?.status === 'final') ? 0 : livePollInterval(d, follow),
     [follow, quiet]
   )
   const skip = whenNoGameNear === 'skip' && near !== true

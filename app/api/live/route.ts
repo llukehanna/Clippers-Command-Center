@@ -34,6 +34,11 @@ interface SnapRow {
   captured_at: string;
   lac_team_id: string | null;
   game_status: string;
+  /**
+   * False for a final state older than the live window (the query's last
+   * branch): the game is over. Undefined counts as true.
+   */
+  recent?: boolean;
   payload: SnapshotPayload;
 }
 
@@ -73,6 +78,22 @@ const CDN_IDLE = {
     'CDN-Cache-Control': 'max-age=30',
   },
 };
+// A final state never changes (the poller stops at the buzzer), so every fan
+// in a region shares one render per 5 minutes instead of one per 2 s.
+const CDN_FINAL = {
+  headers: {
+    'Cache-Control': 'public, max-age=0, must-revalidate',
+    'CDN-Cache-Control': 'max-age=300',
+  },
+};
+// No game, and tonight's ended within the last 6 hours: nothing changes
+// until the next game's pre-tip snapshot, a day away at the earliest.
+const CDN_FINISHED = {
+  headers: {
+    'Cache-Control': 'public, max-age=0, must-revalidate',
+    'CDN-Cache-Control': 'max-age=1800',
+  },
+};
 
 /** Tonight's other games are shown only from a reasonably fresh snapshot. */
 const OTHER_GAMES_MAX_AGE_MS = 15 * 60_000;
@@ -84,10 +105,12 @@ export async function GET(): Promise<NextResponse> {
     // written in the last 30 minutes (covers the final state right after
     // the buzzer). The in_progress branch is capped at 12h so a game row that
     // was never marked final can't pin the page to an old game forever.
-    // Anything else falls through to NO_ACTIVE_GAME.
+    // Anything else falls through to NO_ACTIVE_GAME. Failing those, a final
+    // state from the last 6 hours (recent = false) still comes back, only to
+    // tell clients the game is over (finished_game_id) so they stop polling.
     // The LAC internal team_id rides along so we don't need a second lookup.
 
-    const [snap] = await sql<SnapRow[]>`
+    const [row] = await sql<SnapRow[]>`
       SELECT
         ls.seq                    AS snapshot_id,
         ls.game_id::text          AS game_id,
@@ -100,6 +123,10 @@ export async function GET(): Promise<NextResponse> {
         to_char(ls.fetched_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS captured_at,
         lac.team_id::text         AS lac_team_id,
         lower(g.status)           AS game_status,
+        (
+          (lower(g.status) = 'in_progress' AND ls.fetched_at > now() - interval '12 hours')
+          OR ls.fetched_at > now() - interval '30 minutes'
+        )                         AS recent,
         ls.state                  AS payload
       FROM live_state ls
       JOIN all_games g ON g.game_id = ls.game_id
@@ -108,10 +135,13 @@ export async function GET(): Promise<NextResponse> {
         AND (
           (lower(g.status) = 'in_progress' AND ls.fetched_at > now() - interval '12 hours')
           OR ls.fetched_at > now() - interval '30 minutes'
+          OR (ls.state->>'status' = 'final' AND ls.fetched_at > now() - interval '6 hours')
         )
-      ORDER BY ls.fetched_at DESC
+      ORDER BY recent DESC, ls.fetched_at DESC
       LIMIT 1
     `;
+    const finishedGameId = row && row.recent === false ? row.game_id : null;
+    const snap = finishedGameId ? undefined : row;
 
     // ── Step 2: NO_ACTIVE_GAME ─────────────────────────────────────────────
     // A pre-tip snapshot (the runner starts ~10 minutes before tip) isn't a
@@ -137,6 +167,7 @@ export async function GET(): Promise<NextResponse> {
       const upcoming = payload?.status === 'scheduled' && payload.nba_game_id ? { nba_game_id: payload.nba_game_id } : null;
       return NextResponse.json(
         {
+          finished_game_id: finishedGameId,
           meta: buildMeta('mixed', 60),
           state: 'NO_ACTIVE_GAME',
           game: null,
@@ -150,7 +181,7 @@ export async function GET(): Promise<NextResponse> {
         },
         // Pre-tip, /live refetches every few seconds once the hub reports the
         // tip; a 30 s CDN copy would keep answering "no game" that long.
-        upcoming ? CDN_LIVE : CDN_IDLE
+        upcoming ? CDN_LIVE : finishedGameId ? CDN_FINISHED : CDN_IDLE
       );
     }
 
@@ -290,7 +321,7 @@ export async function GET(): Promise<NextResponse> {
         observed_at: payload.observed_at ?? null,
         ...docExtras(payload, lacIsHome),
       },
-      CDN_LIVE
+      status === 'final' ? CDN_FINAL : CDN_LIVE
     );
   } catch (err) {
     // Log details server-side only — never echo internal error text to clients.

@@ -493,6 +493,41 @@ describe('GET /api/live', () => {
     expect(body.other_games).toEqual([other]);
   });
 
+  it('a final game is edge-cached for 5 minutes (it never changes)', async () => {
+    const base = makeFreshSnapRow();
+    const snap = { ...base, game_status: 'final', payload: { ...base.payload, status: 'final' } };
+    mockedSql.mockResolvedValueOnce([snap]).mockResolvedValueOnce([gameRow]);
+
+    const res = await GET();
+
+    expect((await res.json()).game.status).toBe('final');
+    expect(res.headers.get('CDN-Cache-Control')).toBe('max-age=300');
+  });
+
+  it('an older final (recent = false) is NO_ACTIVE_GAME naming the finished game, cached for 30 minutes', async () => {
+    const base = makeFreshSnapRow();
+    const old = {
+      ...base,
+      recent: false,
+      captured_at: new Date(Date.now() - 2 * 60 * 60_000).toISOString(),
+      game_status: 'final',
+      payload: { ...base.payload, status: 'final' },
+    };
+    mockedSql.mockResolvedValueOnce([old]).mockResolvedValueOnce([]); // snapshot, then the missed-game check
+
+    const res = await GET();
+    const body = await res.json();
+
+    expect(body.state).toBe('NO_ACTIVE_GAME');
+    expect(body.game).toBeNull();
+    expect(body.finished_game_id).toBe('9999');
+    expect(res.headers.get('CDN-Cache-Control')).toBe('max-age=1800');
+    expect(mockedSql).toHaveBeenCalledTimes(2);
+    const queryText = (mockedSql.mock.calls[0][0] as string[]).join('?');
+    expect(queryText).toMatch(/ls\.state->>'status' = 'final' AND ls\.fetched_at > now\(\) - interval '6 hours'/);
+    expect(queryText).toMatch(/ORDER BY recent DESC, ls\.fetched_at DESC/);
+  });
+
   it('a final game is not stale after polling stops', async () => {
     const base = makeFreshSnapRow();
     const snap = {

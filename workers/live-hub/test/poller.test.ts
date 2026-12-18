@@ -2,7 +2,7 @@ import { env } from 'cloudflare:workers';
 import { createExecutionContext } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
 import worker from '../src/index';
-import { dispatchWorkflow, planWake, PRE_TIP_MS, shadowRoomKey } from '../src/live-poller';
+import { dispatchWorkflow, finishedRecently, planWake, PRE_TIP_MS, shadowRoomKey } from '../src/live-poller';
 
 const MIN = 60_000;
 const call = (req: Request) => worker.fetch(req, env, createExecutionContext());
@@ -26,6 +26,18 @@ describe('planWake', () => {
   it('polls at once without a tip time or after tip', () => {
     expect(planWake({ ...game, tipMs: null }, tip)).toEqual({ at: tip, step: 'poll' });
     expect(planWake(game, tip + 60 * MIN)).toEqual({ at: tip + 60 * MIN, step: 'poll' });
+  });
+});
+
+describe('finishedRecently', () => {
+  const tip = Date.parse('2026-12-17T03:30:00Z');
+
+  it('answers arm() without Neon while the finished game is still in the 4 h look-back', () => {
+    const last = { gameDbId: '42', atMs: tip };
+    expect(finishedRecently(last, tip + 3 * 60 * MIN)).toBe(true);
+    expect(finishedRecently(last, tip + 4 * 60 * MIN)).toBe(true);
+    expect(finishedRecently(last, tip + 4 * 60 * MIN + 1)).toBe(false);
+    expect(finishedRecently(undefined, tip)).toBe(false);
   });
 });
 

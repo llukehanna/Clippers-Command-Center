@@ -27,6 +27,7 @@ import { espnFeeds, fallbackFeeds, nbaFeeds, type EspnFeeds } from '../../../scr
 import { createPublisher, saveThenPublish, type Publisher } from '../../../scripts/lib/live-publish';
 import { loadLiveSeq, loadModelContext, saveLiveMoment, saveLiveState } from '../../../scripts/lib/live-store';
 import { findLiveCandidates } from '../../../scripts/lib/live-cycle';
+import { PAST_WINDOW_MS } from '../../../scripts/lib/espn-gate';
 import { decideGameNightAction, PREGAME_REFRESH_LEAD_MS } from '../../../scripts/lib/game-night-logic';
 import type { LiveMessage } from '../../../src/lib/live/protocol';
 import { gameKey } from './keys';
@@ -106,6 +107,25 @@ interface Runtime {
   finalAttempts: number;
   notListedSince: number | null;
   saves: number;
+}
+
+/** The game this object last took to the end, kept so a later arm() can answer without Neon. */
+export interface LastDone {
+  gameDbId: string;
+  /** Tip time, or when the game finished when the tip was unknown. */
+  atMs: number;
+}
+
+/**
+ * Whether arm() can answer "done" without querying Neon. After a final, ESPN
+ * still lists the game in /arm's window (tipped in the last 4 h), so every
+ * hourly arm used to wake the database only to find the same game. While
+ * that game is inside the window, no other Clippers game can be: findLiveCandidates
+ * looks 4 h back and LEAD_MINUTES ahead, and the Clippers never tip twice
+ * within those ~9 hours.
+ */
+export function finishedRecently(last: LastDone | undefined, now: number): last is LastDone {
+  return last !== undefined && now - last.atMs <= PAST_WINDOW_MS;
 }
 
 /** When the object should next act for a game, and what it does then. */
@@ -197,6 +217,8 @@ export class LivePoller extends DurableObject<Env> {
       }
       return { state: 'armed', game: current, alarm };
     }
+    const last = await this.ctx.storage.get<LastDone>('last-done');
+    if (finishedRecently(last, now)) return { state: 'done', gameDbId: last.gameDbId };
     const sql = this.run?.sql ?? this.newSql();
     let candidate;
     try {
@@ -450,7 +472,10 @@ export class LivePoller extends DurableObject<Env> {
   }
 
   private async finish(game: GameRecord, done: boolean): Promise<void> {
-    if (done && !game.shadow) await this.ctx.storage.put(`done:${game.gameDbId}`, Date.now());
+    if (done && !game.shadow) {
+      await this.ctx.storage.put(`done:${game.gameDbId}`, Date.now());
+      await this.ctx.storage.put('last-done', { gameDbId: game.gameDbId, atMs: game.tipMs ?? Date.now() } satisfies LastDone);
+    }
     await this.ctx.storage.delete('game');
     await this.closeRun();
   }
