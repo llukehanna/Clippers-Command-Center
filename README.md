@@ -71,9 +71,12 @@ Deploy (Cloudflare Workers, `wrangler.jsonc`):
 
 Every page is prerendered at build time; at request time the Worker only serves files, plus the live
 pipeline (`/api/live`, `/live`), `/api/media` and a few redirects. GitHub Actions (`deploy-app.yml`)
-builds and deploys on pushes to main, after each data job that wrote data (post-game, sync-schedule,
-sync-franchise-moves, sync-franchise-contracts, sync-odds when it stored new snapshots), daily at
-11:30 UTC as a safety net, and on manual dispatch (`full_refresh` re-pulls every payload). Builds render from a cached
+builds and deploys on pushes to main, after each data job that changed data (post-game, sync-schedule and
+sync-franchise-moves when their data hash moved, sync-franchise-contracts, sync-odds when a line moved;
+syncs within an hour share one build), daily at 11:30 UTC as a safety net that builds only when the run
+history shows unpublished data (`scripts/deploy-guard.mts`), and on manual dispatch (`force` skips that
+check, `full_refresh` re-pulls every payload). cron-hub dispatches every data job; there is no GitHub cron
+fallback. A write made outside GitHub Actions (a local script) needs a manual run. Builds render from a cached
 snapshot of loader payloads (`.prebuild/payloads`) and refresh only what may have changed, to stay within
 Neon's free tier.
 

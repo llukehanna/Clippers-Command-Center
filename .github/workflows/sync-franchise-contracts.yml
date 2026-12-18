@@ -5,33 +5,20 @@ name: Sync Franchise Contracts
 # incomplete. A BBRef refusal fails the run and changes nothing.
 #
 # Mondays at 15:05 UTC, sharing sync-media's 15:07 Neon wake. cron-hub (job `ccc-sync-franchise-contracts`,
-# `5 15 * * 1`) dispatches it; the GitHub cron below is a guarded fallback.
-
-# The fallback cron runs 12 minutes after cron-hub's minute so the guard sees its dispatch first.
+# `5 15 * * 1`) dispatches it and is the only scheduler (no GitHub cron fallback).
 on:
-  schedule:
-    - cron: '17 15 * * 1'  # fallback; skipped when a run covered the last 144 h
   workflow_dispatch:
 
 permissions:
   contents: read
-  actions: write   # dispatches deploy-app.yml at the end (and lets the guard read runs)
+  actions: write   # dispatches deploy-app.yml at the end
 
 concurrency:
   group: db-write
   cancel-in-progress: false
 
 jobs:
-  # Fallback cron only: skip when cron-hub's dispatch (or any non-schedule
-  # run) already covered the slot. Reads the Actions API, never the DB.
-  guard:
-    if: github.event_name == 'schedule'
-    uses: ./.github/workflows/schedule-guard.yml
-    with: { workflow: sync-franchise-contracts.yml, hours: 144 }
-
   sync-franchise-contracts:
-    needs: guard
-    if: ${{ !cancelled() && needs.guard.outputs.skip != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -49,9 +36,10 @@ jobs:
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
 
-      # Only after the sync succeeded (default `if: success()`).
+      # Only after the sync succeeded (default `if: success()`). Coalesced:
+      # another sync within the hour shares the build.
       - name: Rebuild site (dispatch deploy-app)
-        run: gh workflow run deploy-app.yml --ref main
+        run: gh workflow run deploy-app.yml --ref main -f coalesce_minutes=60
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

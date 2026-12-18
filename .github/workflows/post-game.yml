@@ -1,12 +1,10 @@
 name: Post-Game Pipeline
 
 # Nightly at 10:00 UTC (3am PDT / 2am PST). cron-hub (job `ccc-post-game`,
-# `0 10 * * *`) dispatches it with no inputs (the defaults below); game-night
-# also dispatches it after a final. The GitHub cron is a guarded fallback.
-# The fallback cron runs 12 minutes after cron-hub's minute so the guard sees its dispatch first.
+# `0 10 * * *`) dispatches it with no inputs (the defaults below); the live
+# poller also dispatches it after a final. cron-hub is the only scheduler (no
+# GitHub cron fallback).
 on:
-  schedule:
-    - cron: '12 10 * * *'  # fallback; skipped when a run covered the last 12 h
   workflow_dispatch:
     inputs:
       pbp_days:
@@ -20,24 +18,15 @@ on:
 
 permissions:
   contents: read
-  actions: write   # dispatches deploy-app.yml at the end (and lets the guard read runs)
+  actions: write   # dispatches deploy-app.yml at the end
 
-# A cron-hub run and a game-night-dispatched run never write in parallel.
+# A cron-hub run and a poller-dispatched run never write in parallel.
 concurrency:
   group: post-game
   cancel-in-progress: false
 
 jobs:
-  # Fallback cron only: skip when cron-hub's dispatch (or any non-schedule
-  # run) already covered the slot. Reads the Actions API, never the DB.
-  guard:
-    if: github.event_name == 'schedule'
-    uses: ./.github/workflows/schedule-guard.yml
-    with: { workflow: post-game.yml, hours: 12 }
-
   post-game:
-    needs: guard
-    if: ${{ !cancelled() && needs.guard.outputs.skip != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
 
@@ -172,7 +161,8 @@ jobs:
       # runs when every step before it succeeded (play-by-play ingest is
       # continue-on-error), and Record last sync time only when the line-score
       # backfill didn't fail, so those two outcomes cover every data step.
-      # Dispatches by GITHUB_TOKEN do trigger workflow_dispatch runs.
+      # Dispatches by GITHUB_TOKEN do trigger workflow_dispatch runs. Not
+      # coalesced: tonight's box scores go up right away.
       - name: Rebuild site (dispatch deploy-app)
         if: ${{ !cancelled() && steps.insights.outcome == 'success' && steps.line_scores.outcome == 'success' && steps.record_sync.outcome == 'success' }}
         run: gh workflow run deploy-app.yml --ref main

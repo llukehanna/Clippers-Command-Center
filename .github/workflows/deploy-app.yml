@@ -16,19 +16,24 @@ name: Deploy app
 # invalidation succeeded (entries are individually valid), so a failed build
 # keeps what it already pulled.
 #
-# Triggers: pushes to main; data jobs dispatch it after they write
-# (post-game, sync-schedule, sync-franchise-moves, sync-franchise-contracts,
-# sync-odds when it stored new snapshots); a daily 11:30 UTC safety-net build
-# (covers a failed data job and calendar rollovers), dispatched by cron-hub
-# (job `ccc-deploy-app`, `30 11 * * *`), with the GitHub cron as a guarded
-# fallback; manual runs, with `full_refresh` to re-pull every payload.
-# The fallback cron runs 12 minutes after cron-hub's minute so the guard sees its dispatch first.
+# Triggers: pushes to main (always deploy); data jobs dispatch it only after
+# they wrote something (post-game, sync-schedule and sync-franchise-moves when
+# their data changed, sync-franchise-contracts, sync-odds when a line moved);
+# a daily 11:30 UTC safety net dispatched by cron-hub (job `ccc-deploy-app`,
+# `30 11 * * *`), which deploys only when the run history shows data that
+# never reached a deploy (scripts/deploy-guard.mts: a failed deploy, or a
+# write after the last successful one); manual runs (`force` skips that check,
+# `full_refresh` re-pulls every payload). cron-hub is the only scheduler.
+#
+# Coalescing: data jobs pass `coalesce_minutes`. The `wait` job sleeps that
+# long in a group with cancel-in-progress, so syncs that land within the
+# window (sync-franchise-moves at 14:00 and sync-schedule at 14:05, or a sync
+# after the nightly post-game) cancel each other's wait and build once. A
+# build never cancels: `deploy` queues in its own group.
 on:
   push:
     branches: [main]
     paths-ignore: ['workers/live-hub/**', 'docs/**', 'Docs/**', '**/*.md']
-  schedule:
-    - cron: '42 11 * * *'  # fallback; skipped when a run covered the last 6 h
   workflow_dispatch:
     inputs:
       full_refresh:
@@ -36,26 +41,71 @@ on:
         type: boolean
         required: false
         default: false
+      force:
+        description: 'Deploy even when no data changed since the last deploy'
+        type: boolean
+        required: false
+        default: false
+      coalesce_minutes:
+        description: 'Data jobs only: wait this long first; a newer dispatch in the meantime replaces this one'
+        required: false
+        default: '0'
 
 permissions:
   contents: read
-  actions: read   # the schedule guard reads this workflow's recent runs
-
-concurrency:
-  group: app-deploy
-  cancel-in-progress: false
+  actions: read   # the deploy guard reads recent workflow runs
 
 jobs:
-  # Fallback cron only: skip when cron-hub's dispatch (or any non-schedule
-  # run) already covered the slot. Reads the Actions API, never the DB.
+  # Daily safety net and plain manual runs only (a dispatch with no inputs):
+  # skip the build when no data changed since the last deploy. Reads the
+  # Actions API, never the DB; no npm ci.
   guard:
-    if: github.event_name == 'schedule'
-    uses: ./.github/workflows/schedule-guard.yml
-    with: { workflow: deploy-app.yml, hours: 6 }
+    if: >-
+      github.event_name == 'workflow_dispatch' && !inputs.full_refresh && !inputs.force
+      && (inputs.coalesce_minutes == '' || inputs.coalesce_minutes == '0')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      deploy: ${{ steps.decide.outputs.deploy }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: scripts/deploy-guard.mts
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+      - name: Decide
+        id: decide
+        run: node scripts/deploy-guard.mts
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+
+  # Data-job dispatches only: debounce, so a burst of syncs builds once.
+  wait:
+    if: github.event_name == 'workflow_dispatch' && inputs.coalesce_minutes != '' && inputs.coalesce_minutes != '0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    concurrency:
+      group: app-deploy-wait
+      cancel-in-progress: true
+    steps:
+      - name: Wait for more syncs
+        run: |
+          [[ "$MINUTES" =~ ^[0-9]{1,2}$ ]] || { echo "Invalid coalesce_minutes (0-99): $MINUTES"; exit 1; }
+          sleep $(( MINUTES * 60 ))
+        env:
+          MINUTES: ${{ inputs.coalesce_minutes }}
 
   deploy:
-    needs: guard
-    if: ${{ !cancelled() && needs.guard.outputs.skip != 'true' }}
+    needs: [guard, wait]
+    # A wait cancelled by a newer dispatch cancels this run (cancelled() is
+    # true). A guard that broke fails open (deploys), like its script.
+    if: ${{ !cancelled() && needs.guard.outputs.deploy != 'false' }}
+    # One build at a time; a queued run waits (never cancels a running build).
+    concurrency:
+      group: app-deploy
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:

@@ -1,34 +1,23 @@
 name: Sync Odds
 
-# Every 6 hours. cron-hub (job `ccc-sync-odds`, `5 */6 * * *`) dispatches it;
-# the GitHub cron below is a guarded fallback for when cron-hub is down. The
-# :05 minute shares sync-media's :07 Neon wake at 00, 06 and 18 UTC.
-# The fallback cron runs 12 minutes after cron-hub's minute so the guard sees its dispatch first.
+# Every 6 hours. cron-hub (job `ccc-sync-odds`, `5 */6 * * *`) dispatches it
+# and is the only scheduler (no GitHub cron fallback: each one ran a guard job
+# with npm ci). The :05 minute shares sync-media's :07 Neon wake at 00, 06
+# and 18 UTC.
 on:
-  schedule:
-    - cron: '17 */6 * * *'  # fallback; skipped when a run covered the last 5 h
   workflow_dispatch:
 
 permissions:
   contents: read
-  actions: write   # dispatches deploy-app.yml at the end (and lets the guard read runs)
+  actions: write   # dispatches deploy-app.yml at the end
 
-# A cron-hub run and a fallback run never write in parallel.
+# Two runs never write in parallel.
 concurrency:
   group: sync-odds
   cancel-in-progress: false
 
 jobs:
-  # Fallback cron only: skip when cron-hub's dispatch (or any non-schedule
-  # run) already covered the slot. Reads the Actions API, never the DB.
-  guard:
-    if: github.event_name == 'schedule'
-    uses: ./.github/workflows/schedule-guard.yml
-    with: { workflow: sync-odds.yml, hours: 5 }
-
   sync-odds:
-    needs: guard
-    if: ${{ !cancelled() && needs.guard.outputs.skip != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -49,11 +38,13 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
 
-      # Rebuild only when the sync stored new snapshots (scripts/sync-odds.ts
-      # writes `inserted`; a provider outage writes nothing). Spec §5 / §5b.
+      # Rebuild only when the sync stored new snapshots, i.e. a line moved
+      # (scripts/sync-odds.ts writes `inserted`; an unchanged line or a
+      # provider outage writes nothing). Spec §5 / §5b. Coalesced: another
+      # sync within the hour shares the build.
       - name: Rebuild site (dispatch deploy-app)
         if: ${{ success() && steps.sync.outputs.inserted != '' && steps.sync.outputs.inserted != '0' }}
-        run: gh workflow run deploy-app.yml --ref main
+        run: gh workflow run deploy-app.yml --ref main -f coalesce_minutes=60
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

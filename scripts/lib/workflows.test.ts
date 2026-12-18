@@ -2,9 +2,11 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { describe, it, expect } from 'vitest';
 const dir = '.github/workflows';
 const wf = (f: string) => readFileSync(`${dir}/${f}`, 'utf8');
-const GUARDED: Array<[string, string, number]> = [
-  ['sync-odds.yml', '17 */6 * * *', 5], ['sync-schedule.yml', '17 14 * * *', 20], ['sync-franchise-moves.yml', '12 14 * * *', 20],
-  ['sync-franchise-contracts.yml', '17 15 * * 1', 144], ['post-game.yml', '12 10 * * *', 12], ['deploy-app.yml', '42 11 * * *', 6],
+// cron-hub dispatches these; it is their only scheduler (no GitHub cron
+// fallback, so no guard job and no npm ci for a skipped slot).
+const DISPATCHED = [
+  'sync-media.yml', 'sync-odds.yml', 'sync-schedule.yml', 'sync-franchise-moves.yml',
+  'sync-franchise-contracts.yml', 'post-game.yml', 'deploy-app.yml', 'game-night.yml',
 ];
 describe('workflow invariants', () => {
   it('sync-media syncs once per dispatch: no schedule, no loop, short timeout', () => {
@@ -14,12 +16,25 @@ describe('workflow invariants', () => {
     expect(t).toMatch(/timeout-minutes: 15/);
     expect(t).toMatch(/workflow_dispatch:/);
   });
-  it.each(GUARDED)('%s keeps its fallback cron behind the schedule guard', (f, cron, hours) => {
+  it.each(DISPATCHED)('%s runs on dispatch only, with no schedule guard', (f) => {
     const t = wf(f);
-    expect(t).toContain(`- cron: '${cron}'`);
-    expect(t).toContain('uses: ./.github/workflows/schedule-guard.yml');
-    expect(t).toMatch(new RegExp(`workflow: ${f.replace('.', '\\.')}, hours: ${hours} }`));
-    expect(t).toContain("needs.guard.outputs.skip != 'true'");
+    expect(t).not.toMatch(/^\s*schedule:/m);
+    expect(t).toMatch(/workflow_dispatch:/);
+    expect(t).not.toContain('schedule-guard');
+  });
+  it('deploy-app coalesces data-job dispatches without ever cancelling a build', () => {
+    const t = wf('deploy-app.yml');
+    expect(t).toMatch(/concurrency:\n\s+group: app-deploy-wait\n\s+cancel-in-progress: true/);
+    expect(t).toMatch(/concurrency:\n\s+group: app-deploy\n\s+cancel-in-progress: false/);
+    expect(t).toContain('run: node scripts/deploy-guard.mts');
+    expect(t).toContain("needs.guard.outputs.deploy != 'false'");
+  });
+  it('data jobs dispatch deploy-app only after a real change', () => {
+    expect(wf('sync-odds.yml')).toContain("steps.sync.outputs.inserted != '0'");
+    for (const f of ['sync-schedule.yml', 'sync-franchise-moves.yml']) {
+      expect(wf(f)).toContain('steps.before.outputs.hash != steps.after.outputs.hash');
+      expect(wf(f)).toContain('-f coalesce_minutes=60');
+    }
   });
   it('game-night: dispatch only (live polling is on Cloudflare), one runner per mode', () => {
     const t = wf('game-night.yml');
@@ -38,9 +53,6 @@ describe('workflow invariants', () => {
   });
   it('keepalive re-enables every workflow cron-hub dispatches (a disabled workflow rejects dispatches)', () => {
     const list = wf('keepalive.yml').match(/for wf in ([^;]+); do/)?.[1].split(/\s+/) ?? [];
-    for (const f of [
-      'sync-media.yml', 'sync-odds.yml', 'sync-schedule.yml', 'sync-franchise-moves.yml',
-      'sync-franchise-contracts.yml', 'post-game.yml', 'deploy-app.yml', 'game-night.yml',
-    ]) expect(list).toContain(f);
+    for (const f of DISPATCHED) expect(list).toContain(f);
   });
 });

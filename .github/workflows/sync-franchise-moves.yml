@@ -4,33 +4,20 @@ name: Sync Franchise Moves
 # transactions when NBA.com is blocked or slow. The log line says which source was used.
 #
 # Daily at 14:00 UTC, before sync-schedule and sharing sync-media's 14:07 Neon wake. cron-hub (job
-# `ccc-sync-franchise-moves`, `0 14 * * *`) dispatches it; the GitHub cron below is a guarded fallback.
-
-# The fallback cron runs 12 minutes after cron-hub's minute so the guard sees its dispatch first.
+# `ccc-sync-franchise-moves`, `0 14 * * *`) dispatches it and is the only scheduler (no GitHub cron fallback).
 on:
-  schedule:
-    - cron: '12 14 * * *'  # fallback; skipped when a run covered the last 20 h
   workflow_dispatch:
 
 permissions:
   contents: read
-  actions: write   # dispatches deploy-app.yml at the end (and lets the guard read runs)
+  actions: write   # dispatches deploy-app.yml at the end
 
 concurrency:
   group: db-write
   cancel-in-progress: false
 
 jobs:
-  # Fallback cron only: skip when cron-hub's dispatch (or any non-schedule
-  # run) already covered the slot. Reads the Actions API, never the DB.
-  guard:
-    if: github.event_name == 'schedule'
-    uses: ./.github/workflows/schedule-guard.yml
-    with: { workflow: sync-franchise-moves.yml, hours: 20 }
-
   sync-franchise-moves:
-    needs: guard
-    if: ${{ !cancelled() && needs.guard.outputs.skip != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -44,13 +31,32 @@ jobs:
 
       - run: npm ci
 
+      # Before/after hashes of the franchise tables the sync writes
+      # (scripts/data-fingerprint.ts): the site rebuilds only when they
+      # changed. A failed hash rebuilds.
+      - name: Fingerprint before
+        id: before
+        continue-on-error: true
+        run: echo "hash=$(npm run --silent data-fingerprint -- franchise-moves)" >> "$GITHUB_OUTPUT"
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+
       - run: npm run sync-franchise-moves
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
 
-      # Only after the sync succeeded (default `if: success()`).
+      - name: Fingerprint after
+        id: after
+        continue-on-error: true
+        run: echo "hash=$(npm run --silent data-fingerprint -- franchise-moves)" >> "$GITHUB_OUTPUT"
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+
+      # Only after the sync succeeded, and only when it changed something.
+      # Coalesced with sync-schedule (14:05).
       - name: Rebuild site (dispatch deploy-app)
-        run: gh workflow run deploy-app.yml --ref main
+        if: ${{ success() && (steps.before.outputs.hash == '' || steps.before.outputs.hash != steps.after.outputs.hash) }}
+        run: gh workflow run deploy-app.yml --ref main -f coalesce_minutes=60
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
