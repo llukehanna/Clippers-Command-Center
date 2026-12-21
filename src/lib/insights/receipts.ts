@@ -43,7 +43,7 @@ function cell(key: string, v: unknown): string {
 const dash = (s: string) => s.replace('-', '–');
 
 /** ISO instant to Pacific time, e.g. 'Nov 18, 11:40 PM PT'. */
-export function formatVerified(iso: string): string {
+export function formatPacific(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
   const p = Object.fromEntries(
@@ -63,9 +63,11 @@ export function receiptTable(card: InsightCardData): ReceiptTable | null {
   const parts = (fact ? [fact, ...safe.filter((p) => p !== fact)] : safe).slice(0, MAX_ROWS);
   const used = COLS.filter((c) => parts.some((p) => present(p.data[c.key])));
   if (used.length === 0) return null;
-  const verified = formatVerified(card.updated_at);
+  // updated_at is when this claim and its proof rows were last stored. The nightly
+  // check (scripts/lib/insights/verify.ts) records no time, so don't call it "verified".
+  const saved = formatPacific(card.updated_at);
   const label = card.frame?.records_label;
-  let source = `Proof query re-run nightly${verified ? ` · last verified ${verified}` : ''}`;
+  let source = `Proof query re-run nightly${saved ? ` · proof saved ${saved}` : ''}`;
   if (label) source += ` · Records since ${dash(label)}`;
   return {
     columns: used.map((c) => ({ key: c.key, label: c.label(stat), numeric: c.numeric })),

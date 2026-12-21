@@ -12,6 +12,8 @@ describe('promo filter', () => {
       'NBA best bets tonight: Clippers vs. Nuggets',
       'LA Clippers vs San Antonio Spurs Prediction, Picks & Odds | NBA Sunday',
       'Clippers vs Spurs Picks, Prop Bets For December 13, 2026 - NBA Predictions',
+      'Denver Nuggets at LA Clippers prediction, pick for Monday 12/21/26',
+      'Nuggets vs. Clippers: Preview, Props & Betting Odds',
     ])
       expect(isPromoTitle(t), t).toBe(true);
   });
