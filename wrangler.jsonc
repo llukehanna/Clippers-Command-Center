@@ -47,5 +47,8 @@
     "LIVE_HUB_URL": "https://live.lukehanna.com"
   },
   "observability": { "enabled": true },
-  "workers_dev": true
+  // One public address only. The edge cache works on the custom domain and
+  // not on workers.dev, so a second address there costs a full render per hit.
+  "workers_dev": false,
+  "preview_urls": false
 }
