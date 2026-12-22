@@ -8,6 +8,7 @@ import { BoxScore } from '@/components/game/BoxScore'
 import { LineScore } from '@/components/game/LineScore'
 import { InsightCard } from '@/components/insights/InsightCard'
 import { Eyebrow } from '@/components/ui/eyebrow'
+import { Expander } from '@/components/ui/expander'
 import { Panel } from '@/components/ui/panel'
 import { Segmented } from '@/components/ui/segmented'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -62,7 +63,14 @@ export function LiveView({
   const scoreRef = React.useRef<HTMLDivElement>(null)
   const now = useNow(5_000)
   const wide = useMediaQuery('(min-width: 640px)')
+  const flowId = React.useId()
   const [flowOpen, setFlowOpen] = React.useState(false)
+  // Drawn on first open, then kept so it can slide shut.
+  const [flowSeen, setFlowSeen] = React.useState(false)
+  const toggleFlow = () => {
+    setFlowSeen(true)
+    setFlowOpen((o) => !o)
+  }
   const [panel, setPanel] = React.useState<'box' | 'rotation'>('box')
 
   if (error && !data) {
@@ -211,15 +219,17 @@ export function LiveView({
             </Panel>
           ) : (
             <>
-              <Panel as="button" type="button" onClick={() => setFlowOpen((o) => !o)} aria-expanded={flowOpen} className="block w-full px-3 py-2 text-left">
+              <Panel as="button" type="button" onClick={toggleFlow} aria-expanded={flowOpen} aria-controls={flowId} className="block w-full px-3 py-2 text-left">
                 <GameFlow flow={data.flow} wp={data.wp ?? null} oppAbbr={oppAbbr} compact />
                 <span className="font-mono text-[11px] text-dim">{flowOpen ? 'Hide the chart' : 'Tap for the full chart'}</span>
               </Panel>
-              {flowOpen && (
-                <Panel className="mt-2 p-3">
-                  <GameFlow flow={data.flow} wp={data.wp ?? null} oppAbbr={oppAbbr} />
-                </Panel>
-              )}
+              <Expander id={flowId} open={flowOpen}>
+                {flowSeen && (
+                  <Panel className="mt-2 p-3">
+                    <GameFlow flow={data.flow} wp={data.wp ?? null} oppAbbr={oppAbbr} />
+                  </Panel>
+                )}
+              </Expander>
             </>
           )}
         </section>

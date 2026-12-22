@@ -6,6 +6,7 @@ import { Panel } from '@/components/ui/panel'
 import { TeamLogo } from '@/components/ui/team-mark'
 import { Chip } from '@/components/ui/chip'
 import { StatusDot } from '@/components/ui/status-dot'
+import { LiveScore } from './LiveScore'
 import { breakLabel, clockLabel, periodLabel } from '@/src/lib/ui/live'
 import { teamName } from '@/src/lib/ui/teams'
 
@@ -32,33 +33,6 @@ interface ScoreboardProps {
   className?: string
 }
 
-/** Flashes the number briefly whenever it changes. */
-function Score({ value, trailing }: { value: number | null; trailing: boolean }) {
-  const prev = React.useRef(value)
-  const [flash, setFlash] = React.useState(false)
-  React.useEffect(() => {
-    if (prev.current !== value && prev.current != null) {
-      // Visual acknowledgement of a live score change.
-      setFlash(true)
-      const id = setTimeout(() => setFlash(false), 1200)
-      prev.current = value
-      return () => clearTimeout(id)
-    }
-    prev.current = value
-  }, [value])
-  return (
-    <span
-      className={cn(
-        'text-[56px] font-semibold leading-[0.9] tracking-[-0.06em] tabular-nums sm:text-[72px] lg:text-[88px]',
-        trailing ? 'text-mute' : 'text-text',
-        flash && 'flash',
-      )}
-    >
-      {value ?? '—'}
-    </span>
-  )
-}
-
 function Side({ side, meta, trailing, right }: { side: ScoreSide; meta: string; trailing: boolean; right?: boolean }) {
   return (
     <div className={cn('flex items-center justify-between gap-4 sm:justify-start sm:gap-5', right && 'sm:flex-row-reverse')}>
@@ -69,7 +43,13 @@ function Side({ side, meta, trailing, right }: { side: ScoreSide; meta: string; 
           <div className="font-mono text-[11.5px] text-mute">{meta}</div>
         </div>
       </div>
-      <Score value={side.score} trailing={trailing} />
+      <LiveScore
+        value={side.score}
+        className={cn(
+          'text-[56px] font-semibold leading-[0.9] tracking-[-0.06em] tabular-nums sm:text-[72px] lg:text-[88px]',
+          trailing ? 'text-mute' : 'text-text',
+        )}
+      />
     </div>
   )
 }

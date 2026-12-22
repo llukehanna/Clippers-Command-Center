@@ -445,8 +445,8 @@
 
 @keyframes ccc-flash {
   0% {
-    color: #fff;
-    text-shadow: 0 0 24px rgba(65, 143, 222, 0.9);
+    color: var(--flash-color, #fff);
+    text-shadow: 0 0 var(--flash-blur, 24px) rgba(65, 143, 222, 0.9);
   }
   100% {
     text-shadow: none;
@@ -499,5 +499,11 @@
     animation-iteration-count: 1 !important;
     transition-duration: 0.001ms !important;
     scroll-behavior: auto !important;
+  }
+  /* Page transitions animate pseudo-elements of <html> that * doesn't match. */
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
   }
 }

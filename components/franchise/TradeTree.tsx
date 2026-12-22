@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { cn } from '@/lib/utils'
 import { Panel } from '@/components/ui/panel'
 import { Eyebrow } from '@/components/ui/eyebrow'
+import { Expander } from '@/components/ui/expander'
 import { PlayerAvatar } from '@/components/ui/player-avatar'
 import { TeamLogo } from '@/components/ui/team-mark'
 import { plink } from './bits'
@@ -177,29 +178,23 @@ function Row({ node, path, depth, root, parentPerson, open, toggle }: RowProps) 
       </div>
 
       {canOpen && (
-        <div
-          id={id}
-          inert={!isOpen}
-          className={cn('grid motion-safe:transition-[grid-template-rows,opacity] motion-safe:duration-300 motion-safe:ease-premium', isOpen ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0')}
-        >
-          <div className="min-h-0 overflow-hidden">
-            <ul className="m-0 ml-[15px] border-l border-line-2 p-0 pl-1.5 sm:ml-[19px] sm:pl-3">
-              {node.children.map((c, i) => (
-                <Row key={i} node={c} path={`${path}.${i}`} depth={depth + 1} parentPerson={person} open={open} toggle={toggle} />
-              ))}
-              {node.truncatedAt && (
-                <li className="m-0 list-none">
-                  <Link href={tradeHref(node.truncatedAt)} prefetch={false} className={cn(MAIN, 'row-hover rounded-[12px] font-mono text-[12px] text-pacific transition-colors hover:text-text')}>
-                    <Leaf />
-                    <span>
-                      Continue on that trade&apos;s page<span aria-hidden> →</span>
-                    </span>
-                  </Link>
-                </li>
-              )}
-            </ul>
-          </div>
-        </div>
+        <Expander id={id} open={isOpen}>
+          <ul className="m-0 ml-[15px] border-l border-line-2 p-0 pl-1.5 sm:ml-[19px] sm:pl-3">
+            {node.children.map((c, i) => (
+              <Row key={i} node={c} path={`${path}.${i}`} depth={depth + 1} parentPerson={person} open={open} toggle={toggle} />
+            ))}
+            {node.truncatedAt && (
+              <li className="m-0 list-none">
+                <Link href={tradeHref(node.truncatedAt)} prefetch={false} className={cn(MAIN, 'row-hover rounded-[12px] font-mono text-[12px] text-pacific transition-colors hover:text-text')}>
+                  <Leaf />
+                  <span>
+                    Continue on that trade&apos;s page<span aria-hidden> →</span>
+                  </span>
+                </Link>
+              </li>
+            )}
+          </ul>
+        </Expander>
       )}
     </li>
   )

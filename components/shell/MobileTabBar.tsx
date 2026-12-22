@@ -9,6 +9,7 @@ import { useLens } from '@/hooks/useLens'
 import { useLiveData } from '@/hooks/useLiveData'
 import { NAV_LINKS, matchesTab, useNavTabs, type NavHref } from '@/hooks/useNavTabs'
 import { gameIsOn } from '@/src/lib/ui/live'
+import { scrollBehavior } from '@/src/lib/ui/motion'
 
 const ICONS: Record<NavHref, LucideIcon> = {
   '/home': House,
@@ -142,7 +143,7 @@ export function MobileTabBar() {
               data-active={current === href}
               aria-current={here ? 'page' : undefined}
               onClick={() => {
-                if (pathname === href) window.scrollTo({ top: 0, behavior: 'smooth' })
+                if (pathname === href) window.scrollTo({ top: 0, behavior: scrollBehavior() })
                 onSelect(href)
               }}
               className={cn(

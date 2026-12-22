@@ -2,6 +2,7 @@
 
 import * as React from 'react'
 import { cn } from '@/lib/utils'
+import { Expander } from '@/components/ui/expander'
 import { Panel } from '@/components/ui/panel'
 import { InitialsDisc } from './bits'
 import { seasonLabel } from '@/src/lib/franchise/display'
@@ -72,42 +73,45 @@ function TenureBlock({
         </span>
       </button>
 
-      <div id={id} hidden={!open} className="ml-11 mt-2.5 grid sm:ml-[54px]">
-        {current && (
-          <div
-            aria-hidden
-            className="grid grid-cols-[52px_46px_minmax(30px,1fr)_62px] gap-2.5 px-2.5 pb-1 pt-0.5 font-mono text-[10px] uppercase tracking-[0.12em] text-dim sm:grid-cols-[64px_56px_minmax(60px,1fr)_84px] sm:gap-3.5"
-          >
-            <span>Season</span>
-            <span className="text-right">W–L</span>
-            <span>Win %</span>
-            <span className="text-right">Playoffs</span>
-          </div>
-        )}
-        {t.seasons.map((s) => {
-          const p = winPct(s.wins, s.losses)
-          const po = s.playoff_wins == null || s.playoff_losses == null ? null : `${s.playoff_wins}–${s.playoff_losses}`
-          return (
+      {/* The rows' hover fill reaches 10px past the text; the padding keeps it inside the clip. */}
+      <Expander id={id} open={open} className="-mr-2.5 ml-[34px] sm:ml-11">
+        <div className="grid px-2.5 pt-2.5">
+          {current && (
             <div
-              key={`${s.season_id}-${s.ordinal}`}
-              className="row-hover -mx-2.5 grid grid-cols-[52px_46px_minmax(30px,1fr)_62px] items-center gap-2.5 rounded-[10px] px-2.5 py-[7px] text-[13.5px] sm:grid-cols-[64px_56px_minmax(60px,1fr)_84px] sm:gap-3.5 sm:text-[14px]"
+              aria-hidden
+              className="grid grid-cols-[52px_46px_minmax(30px,1fr)_62px] gap-2.5 px-2.5 pb-1 pt-0.5 font-mono text-[10px] uppercase tracking-[0.12em] text-dim sm:grid-cols-[64px_56px_minmax(60px,1fr)_84px] sm:gap-3.5"
             >
-              <span className="font-mono text-[11px] text-mute sm:text-[11.5px]">{seasonLabel(s.season_id)}</span>
-              <span className="text-right font-semibold tabular-nums">{wl(s.wins, s.losses)}</span>
-              <span
-                className="relative h-1 rounded-full bg-line"
-                role="img"
-                aria-label={p == null ? 'Win percentage not recorded' : `${Math.round(p * 100)}% wins`}
-              >
-                {p != null && <i className="absolute inset-y-0 left-0 rounded-full bg-pacific" style={{ width: `${p * 100}%` }} />}
-                <span aria-hidden className="absolute -inset-y-[3px] left-1/2 w-px bg-[rgba(150,178,230,0.28)]" />
-              </span>
-              <span className={cn('whitespace-nowrap text-right font-mono text-[11.5px]', po ? 'text-mute' : 'text-dim')}>{po ?? '—'}</span>
-              {s.note && <span className="col-start-2 col-end-[-1] -mt-1 text-[12.5px] text-mute">{s.note}</span>}
+              <span>Season</span>
+              <span className="text-right">W–L</span>
+              <span>Win %</span>
+              <span className="text-right">Playoffs</span>
             </div>
-          )
-        })}
-      </div>
+          )}
+          {t.seasons.map((s) => {
+            const p = winPct(s.wins, s.losses)
+            const po = s.playoff_wins == null || s.playoff_losses == null ? null : `${s.playoff_wins}–${s.playoff_losses}`
+            return (
+              <div
+                key={`${s.season_id}-${s.ordinal}`}
+                className="row-hover -mx-2.5 grid grid-cols-[52px_46px_minmax(30px,1fr)_62px] items-center gap-2.5 rounded-[10px] px-2.5 py-[7px] text-[13.5px] sm:grid-cols-[64px_56px_minmax(60px,1fr)_84px] sm:gap-3.5 sm:text-[14px]"
+              >
+                <span className="font-mono text-[11px] text-mute sm:text-[11.5px]">{seasonLabel(s.season_id)}</span>
+                <span className="text-right font-semibold tabular-nums">{wl(s.wins, s.losses)}</span>
+                <span
+                  className="relative h-1 rounded-full bg-line"
+                  role="img"
+                  aria-label={p == null ? 'Win percentage not recorded' : `${Math.round(p * 100)}% wins`}
+                >
+                  {p != null && <i className="absolute inset-y-0 left-0 rounded-full bg-pacific" style={{ width: `${p * 100}%` }} />}
+                  <span aria-hidden className="absolute -inset-y-[3px] left-1/2 w-px bg-[rgba(150,178,230,0.28)]" />
+                </span>
+                <span className={cn('whitespace-nowrap text-right font-mono text-[11.5px]', po ? 'text-mute' : 'text-dim')}>{po ?? '—'}</span>
+                {s.note && <span className="col-start-2 col-end-[-1] -mt-1 text-[12.5px] text-mute">{s.note}</span>}
+              </div>
+            )
+          })}
+        </div>
+      </Expander>
     </div>
   )
 }

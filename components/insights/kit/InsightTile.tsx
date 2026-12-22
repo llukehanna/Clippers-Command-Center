@@ -126,11 +126,15 @@ function Detail({ text, hero }: { text: string; hero?: boolean }) {
 }
 
 function Footer({ sample, receipts }: { sample: string | null; receipts: ReceiptTable | null }) {
-  return (
-    <footer className="relative z-[3] mt-auto flex flex-wrap items-center gap-x-3.5 gap-y-1 border-t border-dashed border-line-2 pt-2.5 font-mono text-[10.5px] text-dim">
+  const facts = (
+    <>
       <span className="text-pos">✓ Verified</span>
       {sample && <span>{sample}</span>}
-      {receipts && <Receipts table={receipts} />}
+    </>
+  )
+  return (
+    <footer className="relative z-[3] mt-auto border-t border-dashed border-line-2 pt-2.5 font-mono text-[10.5px] text-dim">
+      {receipts ? <Receipts table={receipts}>{facts}</Receipts> : <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1">{facts}</div>}
     </footer>
   )
 }
