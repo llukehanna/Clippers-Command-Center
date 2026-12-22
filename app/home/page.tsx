@@ -199,11 +199,12 @@ export default async function HomePage() {
           />
         </section>
       )}
-      {home.meta?.last_sync_at && (
-        <p className="m-0 font-mono text-[11.5px] text-dim">
-          <TimeAgo at={home.meta.last_sync_at} prefix="Data synced " suffix=" ago" />
-        </p>
-      )}
+      <footer className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 font-mono text-[11.5px] text-dim">
+        {home.meta?.last_sync_at && <TimeAgo at={home.meta.last_sync_at} prefix="Data synced " suffix=" ago" />}
+        <a href="https://lukehanna.com" target="_blank" rel="noopener" className="hover:underline">
+          Made by Luke Hanna
+        </a>
+      </footer>
     </div>
   )
 }
