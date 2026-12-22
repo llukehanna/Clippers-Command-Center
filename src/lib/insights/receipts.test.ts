@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { InsightCardData } from './card';
-import { formatVerified, receiptTable, sampleLabel } from './receipts';
+import { formatPacific, receiptTable, sampleLabel } from './receipts';
 import type { Frame } from './types';
 
 function frame(over: Partial<Frame> = {}): Frame {
@@ -33,7 +33,8 @@ describe('receiptTable', () => {
     expect(t.rows[1].cells[0]).toBe('Mar 26, 2018');
     expect(t.columns[2].numeric).toBe(true);
     expect(t.columns[1].numeric).toBe(false);
-    expect(t.source.startsWith('Proof query re-run nightly · last verified ')).toBe(true);
+    // updated_at is when the claim and its proof were stored, not when the nightly check last ran.
+    expect(t.source).toBe('Proof query re-run nightly · proof saved Nov 18, 11:40 PM PT');
     expect(t.source.endsWith('Records since 1996–97')).toBe(false);
   });
 
@@ -86,9 +87,9 @@ describe('receiptTable', () => {
   });
 });
 
-describe('formatVerified', () => {
+describe('formatPacific', () => {
   it('shows Pacific time', () => {
-    expect(formatVerified('2026-11-19T07:40:00Z')).toBe('Nov 18, 11:40 PM PT');
+    expect(formatPacific('2026-11-19T07:40:00Z')).toBe('Nov 18, 11:40 PM PT');
   });
 });
 

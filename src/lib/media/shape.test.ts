@@ -121,6 +121,18 @@ describe('shapeMedia', () => {
     expect(out.latest.map((g) => g.lead.media_id)).toEqual(['preview']);
   });
 
+  it('drops already stored betting pages at read time, whatever shape the matchup takes', () => {
+    const rows = [
+      item({ media_id: 'dk', source: 'DraftKings Network', title: 'Denver Nuggets at LA Clippers prediction, pick for Monday 12/21/26' }),
+      item({ media_id: 'b365', source: 'bet365', title: 'Nuggets vs. Clippers: Preview, Props & Betting Odds' }),
+      item({ media_id: 'fd', source: 'FanDuel Sportsbook', title: 'Indiana Pacers @ Los Angeles Clippers Odds' }),
+      item({ media_id: 'trade', source: 'ESPN', title: 'Clippers trade first-round pick' }),
+    ];
+    const out = shapeMedia(rows, now, 10);
+    expect(out.articles.map((i) => i.media_id)).toEqual(['trade']);
+    expect([...out.top, ...out.latest].map((g) => g.lead.media_id)).toEqual(['trade']);
+  });
+
   it('applies the limit to latest stories', () => {
     const rows = [1, 2, 3].map((h) => item({ media_id: `a${h}`, title: `Headline number ${h} about Zubac rebounding record ${h}`, published_at: hoursAgo(h * 60) }));
     expect(shapeMedia(rows, now, 2).latest.map((g) => g.lead.media_id)).toEqual(['a1', 'a2']);
