@@ -2,7 +2,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { WayBack, WayBackLink } from '@/components/shell/WayBack'
-import { cameFromPortfolio, rememberPortfolio } from './way-back'
+import { cameFromPortfolio } from './way-back'
 
 /** A tab: its storage outlives each page load, and every load has its own referrer. */
 function tab() {
@@ -15,7 +15,6 @@ function tab() {
     load(referrer: string) {
       vi.stubGlobal('document', { referrer })
       vi.stubGlobal('window', { sessionStorage })
-      rememberPortfolio()
       return cameFromPortfolio()
     },
   }
@@ -60,10 +59,8 @@ describe('the way back to the portfolio', () => {
     }
     vi.stubGlobal('window', window)
     vi.stubGlobal('document', { referrer: 'https://lukehanna.com/' })
-    expect(() => rememberPortfolio()).not.toThrow()
     expect(cameFromPortfolio()).toBe(true)
     vi.stubGlobal('document', { referrer: '' })
-    expect(() => rememberPortfolio()).not.toThrow()
     expect(cameFromPortfolio()).toBe(false)
   })
 

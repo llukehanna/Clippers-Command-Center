@@ -1,19 +1,16 @@
 'use client'
 
 import { useSyncExternalStore } from 'react'
-import { cameFromPortfolio, rememberPortfolio } from '@/src/lib/ui/way-back'
+import { cameFromPortfolio } from '@/src/lib/ui/way-back'
 
-const subscribe = () => {
-  rememberPortfolio()
-  return () => {}
-}
+const never = () => () => {}
 
 /**
  * The way back to Luke Hanna's site, at the start of the top bar, for a visitor
  * who came from it. Added after hydration: the server's HTML never has it.
  */
 export function WayBack() {
-  const shown = useSyncExternalStore(subscribe, cameFromPortfolio, () => false)
+  const shown = useSyncExternalStore(never, cameFromPortfolio, () => false)
   return shown ? <WayBackLink /> : null
 }
 

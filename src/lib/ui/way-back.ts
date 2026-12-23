@@ -13,22 +13,16 @@ function arrivedFromPortfolio(): boolean {
   }
 }
 
-/** Whether this tab was opened from the portfolio, on this page load or an earlier one. */
+/** Whether this tab was opened from the portfolio, on this page load or an earlier one.
+ *  It is noted before the answer is given, so a link that has been seen is still there on the next page. */
 export function cameFromPortfolio(): boolean {
-  if (arrivedFromPortfolio()) return true
   try {
+    if (arrivedFromPortfolio()) {
+      window.sessionStorage.setItem(KEY, '1')
+      return true
+    }
     return window.sessionStorage.getItem(KEY) === '1'
   } catch {
-    return false
-  }
-}
-
-/** Keep a visit from the portfolio for the tab: the next page load has another referrer. */
-export function rememberPortfolio(): void {
-  if (!arrivedFromPortfolio()) return
-  try {
-    window.sessionStorage.setItem(KEY, '1')
-  } catch {
-    // Blocked storage: the link lasts until the next full page load.
+    return arrivedFromPortfolio() // Blocked storage: the link lasts until the next full page load.
   }
 }
