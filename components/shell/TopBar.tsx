@@ -3,9 +3,11 @@
 import Link from 'next/link'
 import { TeamLogo } from '@/components/ui/team-mark'
 import { useLiveData } from '@/hooks/useLiveData'
+import { cn } from '@/lib/utils'
 import { gameIsOn, resolveLiveState } from '@/src/lib/ui/live'
 import { NavLinks } from './NavLinks'
 import { LiveStatus } from './LiveStatus'
+import { WayBack } from './WayBack'
 import { OPEN_PALETTE_EVENT } from './CommandPalette'
 
 export function TopBar() {
@@ -16,10 +18,24 @@ export function TopBar() {
   return (
     <header data-topbar className="sticky top-0 z-40 px-2 pt-[calc(env(safe-area-inset-top,0px)+8px)] sm:px-[14px] sm:pt-[calc(env(safe-area-inset-top,0px)+12px)]">
       <div className="glass-bar mx-auto grid max-w-[1320px] grid-cols-[1fr_auto] items-center gap-x-4 rounded-full py-1.5 pl-3 pr-1.5 sm:px-4 sm:py-2 md:grid-cols-[1fr_auto_1fr]">
-        <Link href="/home" className="flex min-w-0 items-center gap-2.5 justify-self-start rounded-lg" aria-label="Clippers Command Center home">
-          <TeamLogo abbr="LAC" size="sm" />
-          <span className="truncate text-[15px] font-semibold tracking-[-0.01em] md:max-lg:hidden">Command Center</span>
-        </Link>
+        <div className="group/start flex min-w-0 items-center justify-self-start">
+          {/* With the live status, the smallest tablets have no room beside the tabs. */}
+          <div className={cn('flex shrink-0 items-center', isLive && 'md:max-[900px]:hidden')}>
+            <WayBack />
+          </div>
+          <Link href="/home" className="flex min-w-0 items-center gap-2.5 rounded-lg" aria-label="Clippers Command Center home">
+            <TeamLogo abbr="LAC" size="sm" />
+            {/* Beside the way back and the live status, a narrow bar has room for the logo alone. */}
+            <span
+              className={cn(
+                'truncate text-[15px] font-semibold tracking-[-0.01em] md:max-lg:hidden',
+                isLive && 'max-sm:group-has-data-way-back/start:hidden lg:max-xl:group-has-data-way-back/start:hidden',
+              )}
+            >
+              Command Center
+            </span>
+          </Link>
+        </div>
 
         {/* Phones navigate from MobileTabBar at the bottom. */}
         <div className="hidden md:block">
