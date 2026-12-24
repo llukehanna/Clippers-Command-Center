@@ -1,14 +1,14 @@
 # Clippers Command Center
 
-**Live:** [clippers.lukehanna.com](https://clippers.lukehanna.com)
+**Live:** [clippers.lukehanna.com](https://clippers.lukehanna.com) · **Write-up:** [lukehanna.com/work/ccc](https://lukehanna.com/work/ccc)
 
 ![Clippers Command Center home screen](.github/screenshot.webp)
 
-A desktop analytics dashboard for avid LA Clippers fans. Three modes that blend into one continuous experience:
+A live dashboard for avid LA Clippers fans, where every insight carries the query that proves it. Three modes that blend into one continuous experience:
 
-- **Live Game Mode** — dense box score, rotating "provable" insights, league-context side panels, Vegas odds, polling every ~12s during Clippers games.
+- **Live Game Mode** — dense box score, rotating "provable" insights, league-context side panels, Vegas odds, polling every few seconds while the ball is in play.
 - **Between-Games Mode** — team snapshot, upcoming schedule, player trend summaries, macro insights.
-- **Historical Explorer** — every season since 2010-11, game by game, with drill-through to box scores and trend charts.
+- **Historical Explorer** — every season since 1970-71, game by game, with drill-through to box scores and trend charts.
 
 ## What makes it different
 
@@ -16,7 +16,7 @@ A desktop analytics dashboard for avid LA Clippers fans. Three modes that blend 
 
 **Real-time without flicker.** The live page uses SWR over a Next.js API that merges a short-lived cache with snapshots written by a background poller. Stale reads surface a banner instead of silently serving old numbers.
 
-**One operator, full pipeline.** Schedule sync, odds sync, live polling, finalization, league ingest, stat computation, and insight generation all run as separate scripts, scheduled by GitHub Actions, except live polling: a Cloudflare Durable Object (`workers/live-hub`) polls every 2–30 s during Clippers games and starts the post-game pipeline at the buzzer — no hosted workflow engine, no queue, no magic.
+**One operator, full pipeline.** Schedule sync, odds sync, live polling, finalization, league ingest, stat computation, and insight generation all run as separate scripts, scheduled by GitHub Actions, except live polling: a Cloudflare Durable Object (`workers/live-hub`) polls every few seconds in play, slower in stoppages and halftime, and starts the post-game pipeline at the buzzer — no hosted workflow engine, no queue, no magic.
 
 ## Stack
 
@@ -119,10 +119,9 @@ npm run verify-insights                # re-run every active insight's proof que
 
 ## Status
 
-- 18 routes deployed to production
-- 266 commits, 16 phases shipped
+- Live in production, rebuilt whenever the code or the data changes
 - Tests cover the domain layer: insight engine, odds math, history, home, live, players, schedule
 - Responsive down to phone width; installable to the home screen (web app manifest)
 - `/dev/live` renders the Live view from a fixture payload in development (404 in production)
 
-Product definition, architecture, and the live API contract are in `docs/`.
+Product definition, architecture, and the live API contract are in `Docs/`.
