@@ -138,7 +138,8 @@ function useGameNear(): { near: boolean | null; open: boolean | null } {
   })
   const now = useNow(60_000)
   const finished = useFinishedGames()
-  if (error) return { near: true, open: true }
+  // A failed refetch keeps the schedule already loaded, so go by that.
+  if (error && !home) return { near: true, open: true }
   if (!home || !now) return { near: null, open: null }
   const games = [home.next_game, ...(home.upcoming_schedule ?? [])]
   return { near: liveWindowOpen(games, now.getTime()), open: liveWindowOpen(games, now.getTime(), finished) }
