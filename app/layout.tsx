@@ -8,6 +8,7 @@ import { GlassPointer } from '@/components/shell/GlassPointer'
 import { PageMain } from '@/components/shell/PageMain'
 import { MobileTabBar } from '@/components/shell/MobileTabBar'
 import { IntentPrefetch } from '@/components/shell/IntentPrefetch'
+import { PullToRefresh } from '@/components/shell/PullToRefresh'
 
 const geist = Geist({
   subsets: ['latin'],
@@ -59,6 +60,7 @@ export default function RootLayout({
         <TopBar />
         <PageMain>{children}</PageMain>
         <MobileTabBar />
+        <PullToRefresh />
         <CommandPalette />
         <GlassPointer />
         <IntentPrefetch />

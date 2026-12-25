@@ -398,6 +398,29 @@
     backdrop-filter: blur(18px) saturate(180%);
   }
 }
+/* iPhone Safari shrinks its bottom toolbar while a page scrolls and restores it
+   at the end, and anything pinned to the bottom rides along. Pin the tab bar to
+   the height with the toolbar showing (svh), which never changes, so it stays
+   put. No bottom inset means the toolbar is at the bottom; with one (Safari's
+   top address bar, or the installed app) the real bottom edge is already still,
+   so follow it (dvh). */
+@supports (-webkit-touch-callout: none) {
+  @media (max-width: 767px) {
+    [data-tabbar] {
+      top: 0;
+      bottom: auto;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      height: calc(100svh + min(100dvh - 100svh, env(safe-area-inset-bottom, 0px) * 1000));
+      pointer-events: none;
+    }
+    [data-tabbar] > .glass-bar {
+      width: 100%;
+      pointer-events: auto;
+    }
+  }
+}
 @media (pointer: coarse) {
   body::before {
     animation: none;
