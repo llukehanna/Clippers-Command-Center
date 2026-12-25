@@ -1,4 +1,7 @@
-// Pull-to-refresh math (components/shell/PullToRefresh.tsx).
+// Pull-to-refresh rules (components/shell/PullToRefresh.tsx).
+
+import { gameIsOn } from './live'
+import type { LivePayload } from './types'
 
 /** Finger travel (px) before a touch counts as a pull. */
 export const PULL_SLOP = 10
@@ -14,4 +17,15 @@ export function pullIntent(dx: number, dy: number): 'undecided' | 'pull' | 'othe
 /** 0 (not pulled) to 1 (letting go refreshes). */
 export function pullProgress(dy: number): number {
   return Math.min(1, Math.max(0, (dy - PULL_SLOP) / (PULL_ARM - PULL_SLOP)))
+}
+
+/**
+ * Whether a pull should ask /api/live again. It reads the database, so only
+ * when live data matters: a game is on or about to start, or the last request
+ * failed and left nothing to show.
+ */
+export function pullsLive(entry: { data?: LivePayload; error?: unknown } | undefined): boolean {
+  if (!entry) return false
+  if (!entry.data) return entry.error != null
+  return gameIsOn(entry.data) || entry.data.upcoming != null
 }

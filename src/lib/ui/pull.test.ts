@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { PULL_ARM, PULL_SLOP, pullIntent, pullProgress } from './pull'
+import { PULL_ARM, PULL_SLOP, pullIntent, pullProgress, pullsLive } from './pull'
+import type { LivePayload } from './types'
 
 describe('pullIntent', () => {
   it('waits until the finger has clearly moved', () => {
@@ -23,5 +24,20 @@ describe('pullProgress', () => {
     expect(pullProgress(PULL_ARM - 1)).toBeLessThan(1)
     expect(pullProgress(PULL_ARM)).toBe(1)
     expect(pullProgress(PULL_ARM * 3)).toBe(1)
+  })
+})
+
+describe('pullsLive', () => {
+  const payload = (p: object) => ({ data: p as LivePayload })
+  it('asks again during a game, just before one, and after a failed first load', () => {
+    expect(pullsLive(payload({ state: 'LIVE', game: { status: 'in_progress' } }))).toBe(true)
+    expect(pullsLive(payload({ state: 'NO_ACTIVE_GAME', upcoming: { game_id: '1' } }))).toBe(true)
+    expect(pullsLive({ error: new Error('HTTP 500') })).toBe(true)
+  })
+  it('leaves the database alone otherwise', () => {
+    expect(pullsLive(undefined)).toBe(false)
+    expect(pullsLive({})).toBe(false)
+    expect(pullsLive(payload({ state: 'NO_ACTIVE_GAME', game: null, upcoming: null }))).toBe(false)
+    expect(pullsLive(payload({ state: 'LIVE', game: { status: 'final' } }))).toBe(false)
   })
 })
