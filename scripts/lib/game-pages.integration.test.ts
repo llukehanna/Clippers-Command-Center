@@ -139,6 +139,27 @@ describe.skipIf(!url)('game page loaders (fixture DB)', () => {
     expect(detail.game_log).toHaveLength(2);
   });
 
+  it('trend windows skip games he sat out, and drop rows stored for them', async () => {
+    // Six games; he sat out the fourth (no minutes, no stats) and scored 10 in each of the rest.
+    await admin.unsafe(`
+      INSERT INTO players (player_id, first_name, last_name, display_name) VALUES (12, 'Test', 'Trend', 'Test Trend');
+      INSERT INTO all_games (game_id, nba_game_id, season_id, game_date, status, home_team_id, away_team_id, home_score, away_score)
+        SELECT 300 + n, 21800100 + n, 2018, date '2018-12-01' + n, 'final', 1, 2, 100, 90 FROM generate_series(1, 6) AS n;
+      INSERT INTO game_player_box_scores (game_id, player_id, team_id, minutes, points, rebounds, assists, fg_attempted)
+        SELECT 300 + n, 12, 1, CASE WHEN n <> 4 THEN '20:00' END, CASE WHEN n <> 4 THEN 10 ELSE 0 END, 0, 0, CASE WHEN n <> 4 THEN 8 ELSE 0 END
+        FROM generate_series(1, 6) AS n;
+      INSERT INTO advanced_player_game_stats (game_id, player_id, team_id, ts_pct, efg_pct)
+        SELECT 300 + n, 12, 1, CASE WHEN n <> 4 THEN 0.5 ELSE 0 END, 0.5 FROM generate_series(1, 6) AS n;
+      INSERT INTO rolling_player_stats (player_id, season_id, window_games, as_of_game_date, points) VALUES (12, 2018, 5, '2018-12-05', 8);
+    `);
+    const { computePlayerRollingWindows } = await import('./rolling-windows');
+    await computePlayerRollingWindows('12', '1', 2018);
+    const rows = await admin`
+      SELECT window_games, as_of_game_date::text AS date, points, ts_pct, minutes FROM rolling_player_stats WHERE player_id = 12`;
+    expect(rows).toHaveLength(1); // five games played: one 5-game window, ending with the last game
+    expect(rows[0]).toMatchObject({ window_games: 5, date: '2018-12-07', points: 10, ts_pct: 0.5, minutes: 20 });
+  });
+
   it('404s an unknown game', async () => {
     const { loadGamePreview } = await import('@/src/lib/data/game-preview');
     expect((await loadGamePreview('999')).status).toBe(404);

@@ -5,6 +5,7 @@
 
 import { sql } from './db.js';
 import { parseMinutes } from './advanced-stats.js';
+import { PLAYED_SQL } from '../../src/lib/minutes.js';
 
 // ---- Types ----
 
@@ -148,7 +149,8 @@ export async function computeTeamRollingWindows(
 /**
  * Compute rolling windows (5 and 10 games) for a single player in a season.
  * Reads from advanced_player_game_stats joined to games and game_player_box_scores,
- * upserts into rolling_player_stats.
+ * and replaces the player's rolling_player_stats rows for the season. Games he
+ * sat out (imported seasons have a row for each) are not part of any window.
  */
 export async function computePlayerRollingWindows(
   playerId: string,
@@ -171,10 +173,9 @@ export async function computePlayerRollingWindows(
       ON pb.game_id = apgs.game_id AND pb.player_id = apgs.player_id
     WHERE apgs.player_id = ${playerId}::bigint
       AND g.season_id = ${seasonId}
+      AND ${sql.unsafe(PLAYED_SQL)}
     ORDER BY g.game_date ASC
   `;
-
-  if (rows.length === 0) return;
 
   const WINDOWS = [5, 10];
   const out: Row[] = [];
@@ -202,13 +203,17 @@ export async function computePlayerRollingWindows(
     }
   }
 
-  for (const batch of chunks(out, INSERT_CHUNK)) {
-    await sql`
-        INSERT INTO rolling_player_stats ${sql(
+  await sql.begin(async (tx) => {
+    // Not just an upsert: a date that no longer ends a window must go too.
+    await tx`DELETE FROM rolling_player_stats WHERE player_id = ${playerId}::bigint AND season_id = ${seasonId}`;
+    for (const batch of chunks(out, INSERT_CHUNK)) {
+      await tx`
+        INSERT INTO rolling_player_stats ${tx(
           batch,
           'player_id', 'season_id', 'window_games', 'as_of_game_date',
           'points', 'rebounds', 'assists', 'ts_pct', 'efg_pct', 'minutes'
         )}
+        -- another run may have rebuilt this player since the DELETE
         ON CONFLICT (player_id, season_id, window_games, as_of_game_date) DO UPDATE SET
           points   = EXCLUDED.points,
           rebounds = EXCLUDED.rebounds,
@@ -217,5 +222,6 @@ export async function computePlayerRollingWindows(
           efg_pct  = EXCLUDED.efg_pct,
           minutes  = EXCLUDED.minutes
       `;
-  }
+    }
+  });
 }
