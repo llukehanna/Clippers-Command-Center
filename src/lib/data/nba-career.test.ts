@@ -56,6 +56,17 @@ describe('buildNbaCareer', () => {
     expect(c.team_count).toBe(2);
   });
 
+  it('puts the team he came back to first when he left and returned within a season', () => {
+    const c = buildNbaCareer(
+      [
+        lac({ season_id: 2026, first_date: '2026-10-21', last_date: '2026-12-20' }),
+        den({ season_id: 2026, first_date: '2026-11-10', last_date: '2026-11-20' }),
+      ],
+      null,
+    )!;
+    expect(c.stints.map((s) => s.abbr)).toEqual(['LAC', 'DEN']);
+  });
+
   it('reads rows in any order', () => {
     expect(buildNbaCareer([...traded].reverse(), null)).toEqual(buildNbaCareer(traded, null));
   });

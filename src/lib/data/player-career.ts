@@ -146,6 +146,7 @@ export async function loadPlayerCareer(player_id: string): Promise<ApiResult> {
           AND pb.team_id = (SELECT team_id FROM teams WHERE nba_team_id = ${LAC_NBA_TEAM_ID})
           AND lower(g.status) = 'final'
           AND pb.points IS NOT NULL
+          AND ${sql.unsafe(PLAYED_SQL)}
         ORDER BY pb.points DESC, pb.rebounds DESC NULLS LAST, g.game_date DESC
         LIMIT 3
       `,

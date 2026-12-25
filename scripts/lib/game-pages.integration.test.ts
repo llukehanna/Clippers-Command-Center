@@ -110,7 +110,7 @@ describe.skipIf(!url)('game page loaders (fixture DB)', () => {
 
   it('a career spans every team, and never counts a game he sat out', async () => {
     await admin.unsafe(`
-      INSERT INTO seasons (season_id, label) VALUES (2018, '2018-19');
+      INSERT INTO seasons (season_id, label) VALUES (2018, '2018-19') ON CONFLICT DO NOTHING;
       INSERT INTO players (player_id, first_name, last_name, display_name) VALUES (11, 'Test', 'Traveler', 'Test Traveler');
       INSERT INTO all_games (game_id, nba_game_id, season_id, game_date, status, home_team_id, away_team_id, home_score, away_score) VALUES
         (200, 21800001, 2018, '2018-10-20', 'final', 2, 1, 100, 90), (201, 21800002, 2018, '2018-10-22', 'final', 2, 1, 100, 90),
@@ -129,6 +129,7 @@ describe.skipIf(!url)('game page loaders (fixture DB)', () => {
     expect(career.nba.stints.map((s: { abbr: string; line: { games: number } }) => [s.abbr, s.line.games])).toEqual([['LAC', 1], ['SAS', 1]]);
     expect(career.nba.high).toMatchObject({ points: 20, team: 'Spurs', opp: 'LAC', home: true });
     expect(career.regular).toMatchObject({ games: 1, pts_avg: 0 }); // Clippers only
+    expect(career.highs.map((h: { game_id: string }) => h.game_id)).toEqual(['202']);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const all = (await loadPlayersAllTime()).body as any;
     expect(all.players.find((p: { player_id: string }) => p.player_id === '11')).toMatchObject({ games: 1, seasons: 1 });

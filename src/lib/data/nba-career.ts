@@ -51,7 +51,8 @@ export interface NbaCareer {
 }
 
 export function buildNbaCareer(rows: TeamSumRow[], high: NbaHigh | null): NbaCareer | null {
-  const byDate = [...rows].sort((a, b) => a.first_date.localeCompare(b.first_date));
+  // By last game, so the team he is on now comes out newest even when he left and came back within a season.
+  const byDate = [...rows].sort((a, b) => a.last_date.localeCompare(b.last_date) || a.first_date.localeCompare(b.first_date));
   const regular = byDate.filter((r) => r.bucket === 'regular');
   const playoffs = byDate.filter((r) => r.bucket === 'playoffs');
   if (regular.length === 0) return null;

@@ -33,7 +33,7 @@ export function NbaCareerPanel({ career }: { career: NbaCareer }) {
   const id = React.useId()
   const { regular, playoffs, high, stints } = career
   if (!regular) return null
-  // His latest team is still his team when it is the Clippers: only the current roster gets this panel.
+  // Only players on the team now get this panel, so a latest stint with the Clippers is still running.
   const isNow = (s: NbaStint) => s === stints[0] && s.lac
   const moved = stints.length > 1
   // Past four teams a phone has no room for the years; the table below still has them.
@@ -77,7 +77,8 @@ export function NbaCareerPanel({ career }: { career: NbaCareer }) {
                   <span className="min-w-0">
                     <span className="block font-medium leading-tight">{s.team}</span>
                     <span className="mt-0.5 block whitespace-nowrap font-mono text-[10.5px] text-mute">
-                      {spanLabel(s.first_date, s.last_date, isNow(s))} · {count(s.seasons, 'season')}
+                      {spanLabel(s.first_date, s.last_date, isNow(s))}
+                      <span className="max-[389px]:hidden"> · {count(s.seasons, 'season')}</span>
                     </span>
                   </span>
                 </span>
