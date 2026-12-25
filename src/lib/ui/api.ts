@@ -5,7 +5,7 @@
 //
 // Results are cached for DATA_TTL_SECONDS (keyed by path) so tab switches
 // render from memory instead of re-running the same queries: the underlying
-// data only changes when the pipeline syncs. The Live page does not use this
+// data only changes when the pipeline syncs. Home's live view does not use this
 // module — it polls /api/live on its own cadence.
 
 import { cache } from 'react'

@@ -37,7 +37,7 @@ describe('live', () => {
   })
 })
 
-import { resolveLiveState } from './live'
+import { homeLiveView, resolveLiveState } from './live'
 
 describe('resolveLiveState', () => {
   const base = { meta: { generated_at: '2026-01-01T12:00:00Z' }, game: { game_id: '1' } }
@@ -99,4 +99,29 @@ describe('after the final', () => {
     expect(gameIsOn(payload('final'))).toBe(false)
     expect(gameIsOn({ state: 'NO_ACTIVE_GAME', game: null })).toBe(false)
   })
+})
+
+describe('homeLiveView', () => {
+  const live = { state: 'LIVE', game: { game_id: '1' } }
+  const idle = { state: 'NO_ACTIVE_GAME', game: null }
+  const v = (o: Partial<Parameters<typeof homeLiveView>[0]>) =>
+    homeLiveView({ data: undefined, error: undefined, holding: false, expected: false, ...o })
+
+  it('shows a game whenever the feed has one, even off schedule or after a failed refetch', () => {
+    expect(v({ data: live })).toBe('game')
+    expect(v({ data: live, error: new Error('x'), expected: true })).toBe('game')
+  })
+  it('shows the next game when the feed says none is on, whatever the schedule says', () => {
+    expect(v({ data: idle })).toBe('next')
+    expect(v({ data: idle, expected: true })).toBe('next')
+  })
+  it('keeps the next game up on a quiet day while the feed loads or fails', () => {
+    expect(v({})).toBe('next')
+    expect(v({ error: new Error('x') })).toBe('next')
+  })
+  it('during a scheduled game, says it is loading or failing instead of showing the next game', () => {
+    expect(v({ expected: true })).toBe('loading')
+    expect(v({ expected: true, error: new Error('x') })).toBe('error')
+  })
+  it('never shows a score the spoiler delay is holding back', () => expect(v({ data: live, holding: true })).toBe('holding'))
 })

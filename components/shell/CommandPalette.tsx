@@ -19,8 +19,7 @@ export const OPEN_PALETTE_EVENT = 'ccc:open-palette'
 const RECENT_TRADES = 5
 
 const PAGES = [
-  { href: '/home', label: 'Home', hint: 'Next game, form, trends' },
-  { href: '/live', label: 'Live', hint: 'Scoreboard and box score' },
+  { href: '/home', label: 'Home', hint: 'Live game, next game, form' },
   { href: '/players', label: 'Players', hint: 'Roster' },
   { href: '/schedule', label: 'Schedule', hint: 'Upcoming games' },
   { href: '/history', label: 'History', hint: 'Past seasons' },

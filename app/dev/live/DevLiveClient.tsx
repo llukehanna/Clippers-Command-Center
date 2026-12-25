@@ -1,9 +1,8 @@
 'use client'
 
 import * as React from 'react'
-import { LiveView } from '@/components/live/LiveView'
 import { Chip } from '@/components/ui/chip'
-import { HomeLiveCard } from '@/components/home/HomeLive'
+import { HomeTop } from '@/components/home/HomeLive'
 import { liveFixture } from './fixture'
 
 export function DevLiveClient() {
@@ -45,10 +44,8 @@ export function DevLiveClient() {
           {delayed ? 'Set live' : 'Set delayed'}
         </button>
       </div>
-      <LiveView data={payload} />
-      <div className="page !pt-0">
-        <Chip tone="warn">Home page card</Chip>
-        <HomeLiveCard data={payload} />
+      <div className="page">
+        <HomeTop stream={{ data: payload, error: undefined }} expected next={null} season={null} />
       </div>
     </>
   )

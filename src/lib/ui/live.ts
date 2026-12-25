@@ -103,12 +103,29 @@ export function resolveLiveState(
 }
 
 /**
- * A game is on: /api/live has one and it isn't over. /live keeps showing a
+ * A game is on: /api/live has one and it isn't over. Home keeps showing a
  * game for half an hour after the buzzer (its state stays LIVE), but the
  * header's "Live" chip and the nav's live dot stop at the final.
  */
 export function gameIsOn(data: (NonNullable<Parameters<typeof resolveLiveState>[0]> & { game?: { status?: string } | null }) | undefined): boolean {
   return resolveLiveState(data) !== 'NO_ACTIVE_GAME' && data?.game?.status !== 'final'
+}
+
+/**
+ * What tops Home. A game in the feed always wins; without one, the schedule
+ * (`expected`: a game should be on) decides whether an empty feed means "still
+ * loading" or "broken", or simply that no game is on.
+ */
+export function homeLiveView(s: {
+  data: Parameters<typeof resolveLiveState>[0]
+  error: unknown
+  holding: boolean
+  expected: boolean
+}): 'game' | 'holding' | 'loading' | 'error' | 'next' {
+  if (s.holding) return 'holding'
+  if (resolveLiveState(s.data) !== 'NO_ACTIVE_GAME') return 'game'
+  if (s.data || !s.expected) return 'next'
+  return s.error ? 'error' : 'loading'
 }
 
 /** A player's profile, by NBA person id (resolved by /players/nba/[id]); null for ids we can't link. */

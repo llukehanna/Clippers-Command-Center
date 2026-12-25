@@ -16,7 +16,7 @@ import { ClockWindow, TimeAgo } from '@/components/ui/clock'
 import { getJson } from '@/src/lib/ui/api'
 import { annotateSchedule } from '@/src/lib/ui/schedule'
 import { playedGames, regularSeason, seasonSummary, type HistoryGame } from '@/src/lib/ui/season'
-import { gamesOverAt, heroCandidates, seasonRolloverAt, slotWindow } from '@/src/lib/ui/clock'
+import { gamesOverAt, heroCandidates, liveWindow, seasonRolloverAt, slotWindow } from '@/src/lib/ui/clock'
 import { formatSeasonLabel, seasonStartYear } from '@/src/lib/home-utils'
 import type { HomePayload, PlayersPayload, ScheduleGame } from '@/src/lib/ui/types'
 
@@ -106,37 +106,42 @@ export default async function HomePage() {
 
   return (
     <div className="page">
-      <section className="enter grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] lg:gap-[18px]" style={{ ['--i' as string]: 0 }}>
-        <HomeLive>
-          {heroGames.slice(0, HERO_SLOTS).map((g, i) => (
-            <ClockWindow key={g.game_id} {...slotWindow(heroOverAt, i, 0, 1)}>
-              <NextGamePanel
-                game={g}
-                context={contextFor(g)}
-                href={`/schedule/${g.game_id}`}
-                // The pregame feeds are about the build's next game only.
-                insights={i === 0 && feeds ? { scouting: feeds.scouting, notes: feeds.notes } : undefined}
-              />
-            </ClockWindow>
-          ))}
-          {heroGames.length <= HERO_SLOTS && (
-            <ClockWindow from={heroOverAt.at(-1)} initial={heroGames.length === 0}>
-              <NextGamePanel game={null} />
-            </ClockWindow>
-          )}
-        </HomeLive>
-        {snapshot && (
-          <SeasonPanel
-            title={seasonWord('This season', 'Last season')}
-            seasonLabel={formatSeasonLabel(snapshot.season_id).replace('-', '–')}
-            record={snapshot.record}
-            last10={snapshot.last_10}
-            last10Margin={last10Margin}
-            splits={summary ? { home: summary.home, away: summary.away } : null}
-            ratings={{ net: snapshot.net_rating, off: snapshot.off_rating, def: snapshot.def_rating }}
-          />
-        )}
-      </section>
+      <HomeLive
+        windows={heroGames.flatMap((g) => liveWindow(g, '') ?? [])}
+        next={
+          <div className="grid min-w-0">
+            {heroGames.slice(0, HERO_SLOTS).map((g, i) => (
+              <ClockWindow key={g.game_id} {...slotWindow(heroOverAt, i, 0, 1)}>
+                <NextGamePanel
+                  game={g}
+                  context={contextFor(g)}
+                  href={`/schedule/${g.game_id}`}
+                  // The pregame feeds are about the build's next game only.
+                  insights={i === 0 && feeds ? { scouting: feeds.scouting, notes: feeds.notes } : undefined}
+                />
+              </ClockWindow>
+            ))}
+            {heroGames.length <= HERO_SLOTS && (
+              <ClockWindow from={heroOverAt.at(-1)} initial={heroGames.length === 0}>
+                <NextGamePanel game={null} />
+              </ClockWindow>
+            )}
+          </div>
+        }
+        season={
+          snapshot && (
+            <SeasonPanel
+              title={seasonWord('This season', 'Last season')}
+              seasonLabel={formatSeasonLabel(snapshot.season_id).replace('-', '–')}
+              record={snapshot.record}
+              last10={snapshot.last_10}
+              last10Margin={last10Margin}
+              splits={summary ? { home: summary.home, away: summary.away } : null}
+              ratings={{ net: snapshot.net_rating, off: snapshot.off_rating, def: snapshot.def_rating }}
+            />
+          )
+        }
+      />
 
       {last10.length > 0 && (
         <section className="enter" style={{ ['--i' as string]: 1 }}>

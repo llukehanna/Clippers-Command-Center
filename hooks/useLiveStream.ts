@@ -91,7 +91,7 @@ export interface LiveStream {
 const WATCHDOG_CHECK_MS = 5_000
 
 /**
- * /live's connection manager (spec §6.2): WebSocket push from the live hub,
+ * The live view's connection manager (spec §6.2): WebSocket push from the live hub,
  * /api/live polling underneath (slowed to the 30 s chip budget while push is
  * live), and ESPN's public scoreboard if our runner goes stale.
  */

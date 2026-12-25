@@ -54,7 +54,7 @@ export default async function GamePreviewPage({ params }: Params) {
 
       {onNow && (
         <ClockWindow {...onNow}>
-          <Link href="/live" className="panel enter flex items-center justify-between gap-3 px-4 py-3 transition-colors hover:border-line-2">
+          <Link href="/home" className="panel enter flex items-center justify-between gap-3 px-4 py-3 transition-colors hover:border-line-2">
             <span className="flex items-center gap-2.5 text-[14px]">
               <Chip tone="live">Live</Chip> This game is on now
             </span>

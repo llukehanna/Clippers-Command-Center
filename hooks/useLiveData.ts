@@ -14,7 +14,7 @@ export type LiveDashboardPayload = LivePayload
 const FETCH_TIMEOUT_MS = 15_000
 
 // When each payload reached this device (device clock), recorded by the
-// fetcher: render code can't read the clock, and /live's spoiler sync needs to
+// fetcher: render code can't read the clock, and the live view's spoiler sync needs to
 // know when a payload arrived, not when the page next re-rendered. Keyed by
 // the payload object, which SWR keeps (and hands to every reader) as long as
 // the data is unchanged, so a stamp never changes once set.
@@ -101,7 +101,7 @@ export interface UseLiveDataOptions {
    *   the TopBar, so this is what keeps the site's Vercel request volume from
    *   scaling with page views.
    * - 'cadence': follows the game-night runner's adaptive cadence (2–30 s by
-   *   game phase, clamped to ≥ 4 s). Only the /live page — the one place a fan
+   *   game phase, clamped to ≥ 4 s). Only Home — the one place a fan
    *   is actually watching live — opts into this.
    */
   follow?: 'cadence' | 'chip'
@@ -109,7 +109,7 @@ export interface UseLiveDataOptions {
    * What to do when the prebuilt schedule says no Clippers game is near
    * (src/lib/live-window.ts): 'skip' (default) never requests /api/live — the
    * TopBar and tab bar chip, on every page; 'once' requests it once and then
-   * stops polling — the /live page, which renders from that first payload.
+   * stops polling — Home, which renders from that first payload.
    * Each /api/live render queries the database, and every query wakes Neon
    * for at least 5 minutes of billed compute.
    */
@@ -146,10 +146,10 @@ function useGameNear(): { near: boolean | null; open: boolean | null } {
 }
 
 /**
- * Shared live feed — the TopBar and the Live page read the same SWR key, but
+ * Shared live feed — the TopBar and Home read the same SWR key, but
  * each hook instance keeps its own refresh timer (SWR schedules polling per
  * hook, not per key), so the TopBar's slower 'chip' cadence never throttles
- * the /live page's 'cadence' polling, or vice versa — see live-utils.test.ts
+ * Home's 'cadence' polling, or vice versa — see live-utils.test.ts
  * and the Live v2 plan 1 report for the SWR internals this relies on.
  * SWR pauses polling while the tab is hidden and refetches on focus.
  */

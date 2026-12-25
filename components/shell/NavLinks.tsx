@@ -34,7 +34,7 @@ export function NavLinks({ isLive, className }: { isLive: boolean; className?: s
               active ? 'text-white' : 'text-mute hover:text-text',
             )}
           >
-            {href === '/live' && isLive && (
+            {href === '/home' && isLive && (
               <span aria-label="Game in progress" className="h-1.5 w-1.5 rounded-full bg-live shadow-[0_0_0_3px_rgba(224,36,63,0.2)]" />
             )}
             {label}

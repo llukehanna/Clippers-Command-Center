@@ -1,15 +1,6 @@
-'use client'
+import { redirect } from 'next/navigation'
 
-import { useLiveStream } from '@/hooks/useLiveStream'
-import { LiveView } from '@/components/live/LiveView'
-import { LatencyOverlay } from '@/components/live/LatencyOverlay'
-
+// The live view is part of Home; this keeps old links and bookmarks working.
 export default function LivePage() {
-  const { data, error, source, latency, spoiler } = useLiveStream()
-  return (
-    <>
-      <LiveView data={data} error={error} source={source} spoiler={spoiler} />
-      <LatencyOverlay sample={latency} />
-    </>
-  )
+  redirect('/home')
 }

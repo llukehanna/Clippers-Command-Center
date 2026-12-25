@@ -46,14 +46,14 @@ const CHIP_LIVE_POLL_MS = 30_000
 
 /**
  * Which polling budget a `useLiveData` caller follows (spec §6.2). Every page
- * mounts the TopBar, so it must stay cheap ('chip'); only the /live page
+ * mounts the TopBar, so it must stay cheap ('chip'); only Home
  * follows the runner's fast cadence ('cadence').
  */
 export type LiveFollowMode = 'cadence' | 'chip'
 
 /**
  * SWR refresh interval for /api/live.
- * - 'cadence' (the /live page): follows the cadence the runner advertises,
+ * - 'cadence' (Home): follows the cadence the runner advertises,
  *   clamped to 4-30 s; backs off to a flat 15 s while DATA_DELAYED (the feed
  *   itself is behind, so polling at full speed just repeats stale reads).
  * - 'chip' (the TopBar — mounted on every page): a flat 30 s while a game is

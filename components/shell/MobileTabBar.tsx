@@ -3,7 +3,7 @@
 import { useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { CalendarDays, History, House, Landmark, Newspaper, Radio, Users, type LucideIcon } from 'lucide-react'
+import { CalendarDays, History, House, Landmark, Newspaper, Users, type LucideIcon } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useLens } from '@/hooks/useLens'
 import { useLiveData } from '@/hooks/useLiveData'
@@ -13,7 +13,6 @@ import { scrollBehavior } from '@/src/lib/ui/motion'
 
 const ICONS: Record<NavHref, LucideIcon> = {
   '/home': House,
-  '/live': Radio,
   '/players': Users,
   '/schedule': CalendarDays,
   '/history': History,
@@ -125,7 +124,7 @@ export function MobileTabBar() {
           }
         }}
         className={cn(
-          'glass-bar relative mx-auto grid max-w-[560px] touch-none select-none grid-cols-7 rounded-[26px] p-[5px] transition-transform duration-300 ease-premium [-webkit-touch-callout:none]',
+          'glass-bar relative mx-auto grid max-w-[560px] touch-none select-none grid-cols-6 rounded-[26px] p-[5px] transition-transform duration-300 ease-premium [-webkit-touch-callout:none]',
           sliding && 'scale-[1.015]',
         )}
       >
@@ -155,7 +154,7 @@ export function MobileTabBar() {
             >
               <span className="relative">
                 <Icon aria-hidden size={21} strokeWidth={active ? 2.1 : 1.7} />
-                {href === '/live' && isLive && (
+                {href === '/home' && isLive && (
                   <span
                     aria-label="Game in progress"
                     className="pulse-dot absolute -right-1 -top-0.5 h-2 w-2 rounded-full bg-live ring-2 ring-[#0a111f] [--dot:#e0243f]"

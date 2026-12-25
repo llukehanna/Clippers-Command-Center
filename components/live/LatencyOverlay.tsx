@@ -8,7 +8,7 @@ const enabled = () => new URLSearchParams(window.location.search).get('debug') =
 
 const secs = (ms: number | null) => (ms === null || !Number.isFinite(ms) ? '—' : `${(ms / 1000).toFixed(1)} s`)
 
-/** `/live?debug=latency`: where the time goes between the real play and this screen. */
+/** `/home?debug=latency`: where the time goes between the real play and this screen. */
 export function LatencyOverlay({ sample }: { sample: LatencySample | null }) {
   const on = React.useSyncExternalStore(subscribe, enabled, () => false)
   if (!on || !sample) return null

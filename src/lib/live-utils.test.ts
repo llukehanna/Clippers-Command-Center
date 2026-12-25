@@ -65,7 +65,7 @@ describe('livePollInterval', () => {
     expect(livePollInterval({ state: 'LIVE', game: { status: 'final' } }, 'chip')).toBe(60_000)
   })
 
-  describe("mode: 'cadence' (the /live page)", () => {
+  describe("mode: 'cadence' (Home)", () => {
     it('follows the runner cadence, clamped to 4–30 s', () => {
       expect(livePollInterval({ state: 'LIVE', cadence: { next_ms: 3_000 } }, 'cadence')).toBe(4_000)
       expect(livePollInterval({ state: 'LIVE', cadence: { next_ms: 8_000 } }, 'cadence')).toBe(8_000)

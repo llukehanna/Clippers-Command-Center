@@ -12,13 +12,11 @@ import { Expander } from '@/components/ui/expander'
 import { Panel } from '@/components/ui/panel'
 import { Segmented } from '@/components/ui/segmented'
 import { Skeleton } from '@/components/ui/skeleton'
-import { EmptyState } from '@/components/ui/empty-state'
 import { useNow } from '@/hooks/useNow'
 import { useMediaQuery } from '@/hooks/useMediaQuery'
 import { KeyMetrics } from './KeyMetrics'
 import { StickyScore } from './StickyScore'
 import { LiveTabTitle } from './LiveTabTitle'
-import { IdleState } from './IdleState'
 import { FeedSource } from './FeedSource'
 import { GameFlow } from './GameFlow'
 import { Clipboard } from './Clipboard'
@@ -34,9 +32,10 @@ import { ageLabel, parseTimestamp } from '@/src/lib/ui/time'
 import type { LivePayload } from '@/src/lib/ui/types'
 import type { SpoilerState } from '@/hooks/useLiveStream'
 
-function LoadingState() {
+/** Holds the live view's space while the first payload is on its way. */
+export function LiveGameSkeleton() {
   return (
-    <>
+    <div className="grid gap-4" aria-busy="true">
       <Skeleton className="h-[220px] rounded-[22px]" />
       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
         {Array.from({ length: 5 }, (_, i) => (
@@ -44,22 +43,24 @@ function LoadingState() {
         ))}
       </div>
       <Skeleton className="h-[420px] rounded-[22px]" />
-    </>
+    </div>
   )
 }
 
-/** Everything under /live, driven by one /api/live payload. */
-export function LiveView({
-  data,
-  error,
-  source,
-  spoiler,
-}: {
-  data: LivePayload | undefined
-  error?: unknown
-  source?: FeedSourceKind
-  spoiler?: SpoilerState
-}) {
+/** Spoiler delay set, and nothing that old has arrived yet. */
+export function LiveGameHold({ spoiler }: { spoiler: SpoilerState }) {
+  return (
+    <Panel className="grid justify-items-start gap-3 p-6">
+      <p className="m-0 text-[14px] text-mute">
+        Holding the game {Math.round(spoiler.delayMs / 1000)} s behind live to match your screen…
+      </p>
+      <SpoilerControl spoiler={spoiler} />
+    </Panel>
+  )
+}
+
+/** The game on now (or just finished), from one /api/live payload: page sections, in order. */
+export function LiveGame({ data, source, spoiler }: { data: LivePayload; source?: FeedSourceKind; spoiler?: SpoilerState }) {
   const scoreRef = React.useRef<HTMLDivElement>(null)
   const now = useNow(5_000)
   const wide = useMediaQuery('(min-width: 640px)')
@@ -73,50 +74,16 @@ export function LiveView({
   }
   const [panel, setPanel] = React.useState<'box' | 'rotation'>('box')
 
-  if (error && !data) {
-    return (
-      <div className="page">
-        <EmptyState title="Live data isn't responding" body="Retrying automatically. The page will update as soon as the feed is back." />
-      </div>
-    )
-  }
-  if (spoiler?.holding) {
-    return (
-      <div className="page">
-        <Panel className="grid justify-items-start gap-3 p-6">
-          <p className="m-0 text-[14px] text-mute">
-            Holding the game {Math.round(spoiler.delayMs / 1000)} s behind live to match your screen…
-          </p>
-          <SpoilerControl spoiler={spoiler} />
-        </Panel>
-      </div>
-    )
-  }
-  if (!data) {
-    return (
-      <div className="page" aria-busy="true">
-        <LoadingState />
-      </div>
-    )
-  }
-
   const state = resolveLiveState(data)
-  if (state === 'NO_ACTIVE_GAME' || !data.game) {
-    return (
-      <div className="page">
-        <IdleState />
-      </div>
-    )
-  }
-
   const game = data.game
+  if (!game) return null
   const lacHome = game.home.abbreviation === 'LAC'
   const lacSide = lacHome ? game.home : game.away
   const oppSide = lacHome ? game.away : game.home
   const lac: ScoreSide = { abbr: lacSide.abbreviation ?? 'LAC', name: lacSide.name, score: lacSide.score }
   const opp: ScoreSide = { abbr: oppSide.abbreviation, name: oppSide.name, score: oppSide.score }
   const oppAbbr = opp.abbr ?? 'OPP'
-  // /live keeps a game up for half an hour after the buzzer: show it as final, not live.
+  // The feed keeps a game up for half an hour after the buzzer: show it as final, not live.
   const final = game.status === 'final'
   const delayed = !final && state === 'DATA_DELAYED'
 
@@ -135,7 +102,7 @@ export function LiveView({
   const pausedNote = onBackup ? 'Paused — backup feed' : undefined
 
   return (
-    <div className="page">
+    <>
       <LiveTabTitle game={game} />
       <StickyScore sentinel={scoreRef} lac={lac} opp={opp} period={game.period} clock={game.clock} delayed={delayed} final={final} />
 
@@ -269,7 +236,7 @@ export function LiveView({
           )}
         </div>
         <div className="min-w-0">
-          <Eyebrow aside={insights.length ? 'newest first' : undefined}>Insights</Eyebrow>
+          <Eyebrow aside={insights.length ? 'newest first' : undefined}>Game insights</Eyebrow>
           {insights.length ? (
             <div className="grid gap-2.5">
               {insights.map((ins, i) => (
@@ -298,6 +265,6 @@ export function LiveView({
           )}
         </section>
       )}
-    </div>
+    </>
   )
 }
