@@ -15,7 +15,7 @@ export interface ClassifyContext {
    * yet final: every other game is final and settled.
    */
   recentGameIds: Set<string>
-  /** Player ids on the current roster, including traded. */
+  /** Player ids on the current roster or with a Clippers game or stint this season, including traded. */
   rosterIds: Set<string>
   /**
    * Person keys in a move of the latest season with moves: their person-page

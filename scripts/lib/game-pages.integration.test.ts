@@ -108,6 +108,37 @@ describe.skipIf(!url)('game page loaders (fixture DB)', () => {
     expect(highs.find((h) => h.stat === 'pts')).toMatchObject({ value: 26, game_id: '100' });
   });
 
+  it('a career spans every team, and never counts a game he sat out', async () => {
+    await admin.unsafe(`
+      INSERT INTO seasons (season_id, label) VALUES (2018, '2018-19') ON CONFLICT DO NOTHING;
+      INSERT INTO players (player_id, first_name, last_name, display_name) VALUES (11, 'Test', 'Traveler', 'Test Traveler');
+      INSERT INTO all_games (game_id, nba_game_id, season_id, game_date, status, home_team_id, away_team_id, home_score, away_score) VALUES
+        (200, 21800001, 2018, '2018-10-20', 'final', 2, 1, 100, 90), (201, 21800002, 2018, '2018-10-22', 'final', 2, 1, 100, 90),
+        (202, 21800003, 2018, '2019-03-01', 'final', 1, 2, 100, 90), (203, 21800004, 2018, '2019-03-03', 'final', 1, 2, 100, 90);
+      INSERT INTO game_player_box_scores (game_id, player_id, team_id, minutes, points, rebounds, assists, fg_attempted) VALUES
+        (200, 11, 2, '30:00', 20, 4, 2, 10), (201, 11, 2, NULL, 0, 0, 0, 0),
+        (202, 11, 1, 'PT12M00.00S', 0, 0, 0, 0), (203, 11, 1, NULL, 0, 0, 0, 0);
+    `);
+    const { loadPlayerCareer } = await import('@/src/lib/data/player-career');
+    const { loadPlayersAllTime } = await import('@/src/lib/data/players-all-time');
+    const { loadPlayer } = await import('@/src/lib/data/player');
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const career = (await loadPlayerCareer('11')).body as any;
+    // 201 and 203 have rows with no minutes and no stats; 202 is a real, scoreless 12 minutes.
+    expect(career.nba.regular).toMatchObject({ games: 2, pts_avg: 10 });
+    expect(career.nba.stints.map((s: { abbr: string; line: { games: number } }) => [s.abbr, s.line.games])).toEqual([['LAC', 1], ['SAS', 1]]);
+    expect(career.nba.high).toMatchObject({ points: 20, team: 'Spurs', opp: 'LAC', home: true });
+    expect(career.regular).toMatchObject({ games: 1, pts_avg: 0 }); // Clippers only
+    expect(career.highs.map((h: { game_id: string }) => h.game_id)).toEqual(['202']);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const all = (await loadPlayersAllTime()).body as any;
+    expect(all.players.find((p: { player_id: string }) => p.player_id === '11')).toMatchObject({ games: 1, seasons: 1 });
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const detail = (await loadPlayer('11', new URL('http://x/api/players/11?season_id=2018'))).body as any;
+    expect(detail.season_averages.games).toBe(2);
+    expect(detail.game_log).toHaveLength(2);
+  });
+
   it('404s an unknown game', async () => {
     const { loadGamePreview } = await import('@/src/lib/data/game-preview');
     expect((await loadGamePreview('999')).status).toBe(404);

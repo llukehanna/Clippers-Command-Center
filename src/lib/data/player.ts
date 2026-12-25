@@ -13,6 +13,7 @@ import { buildMeta, buildError } from '@/src/lib/api-utils';
 import { formatClock } from '@/src/lib/format';
 import { getDisplaySeasonId, parseSeasonIdParam } from '@/src/lib/season';
 import { GAME_TYPE_SQL, type GameType } from '@/src/lib/game-type';
+import { PLAYED_SQL } from '@/src/lib/minutes';
 import { composeFeed } from '../insights/compose';
 import { toCardData } from '../insights/card';
 import { playerSeasonHighs } from './season-highs';
@@ -128,6 +129,9 @@ function computeTs(row: BoxScoreRow): number | null {
   return pts / (2 * tsa);
 }
 
+/** Leaves out games he sat out; the queries here alias the box scores as gpbs. */
+const PLAYED = PLAYED_SQL.replaceAll('pb.', 'gpbs.');
+
 export async function loadPlayer(player_id: string, url: URL): Promise<ApiResult> {
   try {
     // Validate player_id is a numeric string
@@ -163,6 +167,7 @@ export async function loadPlayer(player_id: string, url: URL): Promise<ApiResult
             WHERE gpbs.player_id = ${player_id}::bigint
               AND g.season_id <= ${displaySeasonId}
               AND lower(g.status) = 'final'
+              AND ${sql.unsafe(PLAYED)}
               ${lacFilter}
           `
         : Promise.resolve([] as { season_id: number | null }[]),
@@ -263,6 +268,7 @@ export async function loadPlayer(player_id: string, url: URL): Promise<ApiResult
         WHERE gpbs.player_id = ${player_id}::bigint
           AND g.season_id = ${seasonId}
           AND lower(g.status) = 'final'
+          AND ${sql.unsafe(PLAYED)}
           ${lacFilter}
         ORDER BY g.game_date DESC, g.game_id DESC
       `,

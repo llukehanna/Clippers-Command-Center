@@ -11,6 +11,7 @@ import { SeasonHighs } from '@/components/players/SeasonHighs'
 import { MilestoneWatch } from '@/components/players/MilestoneWatch'
 import { Eyebrow } from '@/components/ui/eyebrow'
 import { CareerHero, CareerHighs, CareerNumbers, CareerSeasons } from '@/components/players/ClippersCareer'
+import { NbaCareerPanel } from '@/components/players/NbaCareer'
 import type { PlayerCareerPayload } from '@/src/lib/data/player-career'
 import { getJson } from '@/src/lib/ui/api'
 import { playersHref } from '@/src/lib/urls'
@@ -32,9 +33,10 @@ export async function playerDetailMetadata(player_id: string): Promise<Metadata>
 
 export async function PlayerDetail({ player_id, season }: { player_id: string; season: number | null }) {
   const numericId = /^\d{1,15}$/.test(player_id)
-  const [data, roster, moves, career] = await Promise.all([
+  const [data, roster, current, moves, career] = await Promise.all([
     getJson<PlayerDetailPayload>(detailPath(player_id, season)),
     getJson<PlayersPayload>('/api/players?include_traded=true'),
+    getJson<PlayersPayload>('/api/players'),
     numericId ? getJson<MovesPayload>(`/api/franchise/moves?player_id=${player_id}`) : null,
     numericId ? getJson<PlayerCareerPayload>(`/api/players/${player_id}/career`) : null,
   ])
@@ -63,6 +65,8 @@ export async function PlayerDetail({ player_id, season }: { player_id: string; s
   const clippersSeasons = career ? career.seasons.regular.length + career.seasons.playoffs.length : 0
   // Former: played for the Clippers, but isn't on (or was traded off) this season's roster.
   const former = clippersSeasons > 0 && (!rosterEntry || !!rosterEntry.is_traded)
+  // On the team now: the synced roster has signings who haven't played for the Clippers yet.
+  const onRoster = (rosterEntry && !rosterEntry.is_traded) || !!current?.players.some((p) => String(p.player_id) === player_id)
   const seasonLabel = seasonId ? formatSeasonLabel(seasonId).replace('-', '–') : 'Season'
   const careerPanels = career && clippersSeasons > 0 && (
     <section className="enter grid grid-cols-1 gap-4 lg:gap-[18px]" style={{ ['--i' as string]: 1 }} aria-label="Clippers career">
@@ -94,6 +98,12 @@ export async function PlayerDetail({ player_id, season }: { player_id: string; s
           />
         )}
       </div>
+
+      {onRoster && !former && career?.nba && (
+        <section className="enter" style={{ ['--i' as string]: 1 }} aria-label="NBA career">
+          <NbaCareerPanel career={career.nba} />
+        </section>
+      )}
 
       {!former && insights.length > 0 && (
         <section className="enter" style={{ ['--i' as string]: 1 }} aria-label="Insights">

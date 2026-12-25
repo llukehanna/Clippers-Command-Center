@@ -35,8 +35,11 @@ async function buildContext(): Promise<ClassifyContext> {
       AND (g.game_date >= CURRENT_DATE - 14 OR lower(g.status) <> 'final')
   `
 
-  const roster = await loadPath('/api/players?include_traded=true')
-  const rosterIds = rosterIdsFrom(roster.status, roster.body) // throws on a failed or empty roster
+  // Everyone with a Clippers game or stint this season, plus the synced roster:
+  // a signing or injured player with neither still needs fresh career numbers.
+  const [season, current] = await Promise.all([loadPath('/api/players?include_traded=true'), loadPath('/api/players')])
+  // Each throws on a failed or empty roster.
+  const rosterIds = new Set([...rosterIdsFrom(season.status, season.body), ...rosterIdsFrom(current.status, current.body)])
 
   // Everyone with a move in the newest season: their person pages refresh every build.
   const latestMoves = await loadPath('/api/franchise/moves?type=all&season=latest')

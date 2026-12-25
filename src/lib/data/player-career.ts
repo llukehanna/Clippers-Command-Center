@@ -2,7 +2,8 @@
 // GET /api/players/{player_id}/career — a player's Clippers years only:
 // per-season lines (regular season and playoffs apart; play-in games count in
 // neither), career averages, shooting splits and totals, franchise ranks, and
-// career highs. Games for other teams are left out by design.
+// career highs. Only `nba` covers every team he has played for (nba-career.ts).
+// Games he sat out are never counted (PLAYED_SQL).
 //
 // Coverage varies by era: the Kaggle import (1970–) has points, rebounds and
 // assists throughout, but steals/blocks start in 1973–74, threes in 1979–80,
@@ -13,37 +14,11 @@ import { json, type ApiResult } from './result';
 import { sql, LAC_NBA_TEAM_ID } from '@/src/lib/db';
 import { buildMeta, buildError } from '@/src/lib/api-utils';
 import { GAME_TYPE_SQL } from '@/src/lib/game-type';
+import { PLAYED_SQL } from '@/src/lib/minutes';
+import { careerLine, toSeason, type CareerLine, type CareerSeason } from './career-line';
+import { buildNbaCareer, type NbaCareer, type NbaHigh, type TeamSumRow } from './nba-career';
 
-export interface CareerLine {
-  games: number;
-  pts_avg: number | null;
-  reb_avg: number | null;
-  ast_avg: number | null;
-  min_avg: number | null;
-  stl_avg: number | null;
-  blk_avg: number | null;
-  tov_avg: number | null;
-  pm_avg: number | null;
-  /** 0–1 shooting percentages from the period's totals. */
-  ts_pct: number | null;
-  fg_pct: number | null;
-  fg3_pct: number | null;
-  ft_pct: number | null;
-  fg3_made: number;
-  pts_total: number;
-  reb_total: number;
-  ast_total: number;
-  stl_total: number;
-  blk_total: number;
-  double_doubles: number;
-  triple_doubles: number;
-  games_30: number;
-  games_40: number;
-}
-
-export interface CareerSeason extends CareerLine {
-  season_id: number;
-}
+export type { CareerLine, CareerSeason } from './career-line';
 
 export interface CareerHigh {
   game_id: string;
@@ -82,82 +57,9 @@ export interface PlayerCareerPayload {
   points_rank: number | null;
   ranks: CareerRanks;
   highs: CareerHigh[];
+  /** Every NBA team, not only the Clippers. Missing from payloads cached before it shipped. */
+  nba?: NbaCareer | null;
 }
-
-/** Raw sums per season and bucket; averages are derived in careerLine(). */
-interface SumRow {
-  season_id: number;
-  bucket: 'regular' | 'playoffs' | 'play_in';
-  games: number;
-  pts: number;
-  reb: number;
-  ast: number;
-  stl: number;
-  stl_n: number;
-  blk: number;
-  blk_n: number;
-  tov: number;
-  tov_n: number;
-  pm: number;
-  pm_n: number;
-  min: number;
-  min_n: number;
-  fgm: number;
-  fga: number;
-  fg3m: number;
-  fg3a: number;
-  fg3_n: number;
-  ftm: number;
-  fta: number;
-  dd: number;
-  td: number;
-  g30: number;
-  g40: number;
-}
-
-const ratio = (a: number, b: number): number | null => (b > 0 ? a / b : null);
-
-const SUM_KEYS = [
-  'games', 'pts', 'reb', 'ast', 'stl', 'stl_n', 'blk', 'blk_n', 'tov', 'tov_n', 'pm', 'pm_n', 'min', 'min_n',
-  'fgm', 'fga', 'fg3m', 'fg3a', 'fg3_n', 'ftm', 'fta', 'dd', 'td', 'g30', 'g40',
-] as const;
-
-/** Combine season rows into one line (a career, or a single season). */
-export function careerLine(rows: SumRow[]): CareerLine | null {
-  if (rows.length === 0) return null;
-  const t = Object.fromEntries(SUM_KEYS.map((k) => [k, rows.reduce((n, r) => n + Number(r[k] ?? 0), 0)])) as Record<
-    (typeof SUM_KEYS)[number],
-    number
-  >;
-  return {
-    games: t.games,
-    pts_avg: ratio(t.pts, t.games),
-    reb_avg: ratio(t.reb, t.games),
-    ast_avg: ratio(t.ast, t.games),
-    min_avg: ratio(t.min, t.min_n),
-    stl_avg: ratio(t.stl, t.stl_n),
-    blk_avg: ratio(t.blk, t.blk_n),
-    tov_avg: ratio(t.tov, t.tov_n),
-    pm_avg: ratio(t.pm, t.pm_n),
-    ts_pct: ratio(t.pts, 2 * (t.fga + 0.44 * t.fta)),
-    fg_pct: ratio(t.fgm, t.fga),
-    // Before the three-point line (and in feeds without it) there are no attempts to divide by.
-    fg3_pct: t.fg3_n > 0 ? ratio(t.fg3m, t.fg3a) : null,
-    ft_pct: ratio(t.ftm, t.fta),
-    fg3_made: t.fg3m,
-    pts_total: t.pts,
-    reb_total: t.reb,
-    ast_total: t.ast,
-    stl_total: t.stl,
-    blk_total: t.blk,
-    double_doubles: t.dd,
-    triple_doubles: t.td,
-    games_30: t.g30,
-    games_40: t.g40,
-  };
-}
-
-const toSeason = (r: SumRow): CareerSeason => ({ season_id: r.season_id, ...careerLine([r])! });
 
 // Minutes arrive as "34:12" (Kaggle/BDL), "PT34M12.00S" (NBA feeds) or a bare number.
 const MINUTES_SQL = `CASE
@@ -176,11 +78,18 @@ export async function loadPlayerCareer(player_id: string): Promise<ApiResult> {
     return json(buildError('NOT_FOUND', 'Player not found'), { status: 404 });
   }
   try {
-    const [sums, highs, rankRows, personRows] = await Promise.all([
-      sql<SumRow[]>`
+    const [teamSums, highs, rankRows, personRows, nbaHighs] = await Promise.all([
+      sql<TeamSumRow[]>`
         SELECT
           g.season_id::int AS season_id,
           (${sql.unsafe(GAME_TYPE_SQL)}) AS bucket,
+          tm.team_id::int   AS team_id,
+          tm.abbreviation   AS abbr,
+          tm.name           AS team,
+          (tm.nba_team_id = ${LAC_NBA_TEAM_ID}) AS lac,
+          MIN(g.game_date)::text AS first_date,
+          MAX(g.game_date)::text AS last_date,
+          MAX(pb.points)::int    AS best,
           COUNT(*)::int AS games,
           COALESCE(SUM(pb.points), 0)::int   AS pts,
           COALESCE(SUM(pb.rebounds), 0)::int AS reb,
@@ -208,10 +117,11 @@ export async function loadPlayerCareer(player_id: string): Promise<ApiResult> {
           COUNT(*) FILTER (WHERE pb.points >= 40)::int AS g40
         FROM game_player_box_scores pb
         JOIN games g ON g.game_id = pb.game_id
+        JOIN teams tm ON tm.team_id = pb.team_id
         WHERE pb.player_id = ${player_id}::bigint
-          AND pb.team_id = (SELECT team_id FROM teams WHERE nba_team_id = ${LAC_NBA_TEAM_ID})
           AND lower(g.status) = 'final'
-        GROUP BY 1, 2
+          AND ${sql.unsafe(PLAYED_SQL)}
+        GROUP BY 1, 2, tm.team_id
         ORDER BY 1
       `,
       sql<CareerHigh[]>`
@@ -236,6 +146,7 @@ export async function loadPlayerCareer(player_id: string): Promise<ApiResult> {
           AND pb.team_id = (SELECT team_id FROM teams WHERE nba_team_id = ${LAC_NBA_TEAM_ID})
           AND lower(g.status) = 'final'
           AND pb.points IS NOT NULL
+          AND ${sql.unsafe(PLAYED_SQL)}
         ORDER BY pb.points DESC, pb.rebounds DESC NULLS LAST, g.game_date DESC
         LIMIT 3
       `,
@@ -255,6 +166,7 @@ export async function loadPlayerCareer(player_id: string): Promise<ApiResult> {
           WHERE pb.team_id = (SELECT team_id FROM teams WHERE nba_team_id = ${LAC_NBA_TEAM_ID})
             AND lower(g.status) = 'final'
             AND ${sql.unsafe(GAME_TYPE_SQL)} = 'regular'
+            AND ${sql.unsafe(PLAYED_SQL)}
           GROUP BY pb.player_id
         ), ranked AS (
           SELECT
@@ -275,7 +187,25 @@ export async function loadPlayerCareer(player_id: string): Promise<ApiResult> {
       sql<{ nba_person_id: number | null }[]>`
         SELECT nba_person_id FROM players WHERE player_id = ${player_id}::bigint
       `,
+      sql<NbaHigh[]>`
+        SELECT pb.points, g.game_date::text, tm.name AS team, COALESCE(oe.abbreviation, opp.abbreviation) AS opp,
+               (g.home_team_id = pb.team_id) AS home
+        FROM game_player_box_scores pb
+        JOIN games g ON g.game_id = pb.game_id
+        JOIN teams tm ON tm.team_id = pb.team_id
+        JOIN teams opp ON opp.team_id = CASE WHEN g.home_team_id = pb.team_id THEN g.away_team_id ELSE g.home_team_id END
+        LEFT JOIN team_era_names oe ON oe.team_id = opp.team_id
+         AND g.season_id >= oe.first_season_id
+         AND (oe.last_season_id IS NULL OR g.season_id <= oe.last_season_id)
+        WHERE pb.player_id = ${player_id}::bigint
+          AND lower(g.status) = 'final'
+          AND pb.points > 0
+        ORDER BY pb.points DESC, g.game_date DESC
+        LIMIT 1
+      `,
     ]);
+
+    const sums = teamSums.filter((r) => r.lac);
 
     const regularRows = sums.filter((r) => r.bucket === 'regular');
     const playoffRows = sums.filter((r) => r.bucket === 'playoffs');
@@ -304,6 +234,7 @@ export async function loadPlayerCareer(player_id: string): Promise<ApiResult> {
         points_rank: ranks.points,
         ranks,
         highs,
+        nba: buildNbaCareer(teamSums, nbaHighs[0] ?? null),
       },
       { headers: { 'Cache-Control': 'public, max-age=600' } }
     );
