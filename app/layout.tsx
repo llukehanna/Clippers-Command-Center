@@ -1,11 +1,11 @@
 import type { Metadata, Viewport } from 'next'
-import { ViewTransition } from 'react'
 import { Geist, Geist_Mono } from 'next/font/google'
 import './globals.css'
 import { SITE_URL } from '@/src/lib/ics'
 import { TopBar } from '@/components/shell/TopBar'
 import { CommandPalette } from '@/components/shell/CommandPalette'
 import { GlassPointer } from '@/components/shell/GlassPointer'
+import { PageMain } from '@/components/shell/PageMain'
 import { MobileTabBar } from '@/components/shell/MobileTabBar'
 import { IntentPrefetch } from '@/components/shell/IntentPrefetch'
 
@@ -57,9 +57,7 @@ export default function RootLayout({
     <html lang="en" className={`dark ${geist.variable} ${geistMono.variable}`}>
       <body>
         <TopBar />
-        <ViewTransition default="page">
-          <main>{children}</main>
-        </ViewTransition>
+        <PageMain>{children}</PageMain>
         <MobileTabBar />
         <CommandPalette />
         <GlassPointer />
