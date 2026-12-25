@@ -11,6 +11,7 @@ import { SeasonHighs } from '@/components/players/SeasonHighs'
 import { MilestoneWatch } from '@/components/players/MilestoneWatch'
 import { Eyebrow } from '@/components/ui/eyebrow'
 import { CareerHero, CareerHighs, CareerNumbers, CareerSeasons } from '@/components/players/ClippersCareer'
+import { NbaCareerPanel } from '@/components/players/NbaCareer'
 import type { PlayerCareerPayload } from '@/src/lib/data/player-career'
 import { getJson } from '@/src/lib/ui/api'
 import { playersHref } from '@/src/lib/urls'
@@ -94,6 +95,12 @@ export async function PlayerDetail({ player_id, season }: { player_id: string; s
           />
         )}
       </div>
+
+      {!former && career?.nba && (
+        <section className="enter" style={{ ['--i' as string]: 1 }} aria-label="NBA career">
+          <NbaCareerPanel career={career.nba} />
+        </section>
+      )}
 
       {!former && insights.length > 0 && (
         <section className="enter" style={{ ['--i' as string]: 1 }} aria-label="Insights">

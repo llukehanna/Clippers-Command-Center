@@ -182,7 +182,7 @@ export function AllTimePlayers({ players }: { players: AllTimePlayer[] }) {
                         </span>
                       </RowLink>
                     </Td>
-                    <Td>{p.games}</Td>
+                    <Td>{p.games || '—'}</Td>
                     <Td strong>{fmt(p.pts_avg)}</Td>
                     <Td>{fmt(p.reb_avg)}</Td>
                     <Td>{fmt(p.ast_avg)}</Td>

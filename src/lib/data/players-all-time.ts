@@ -8,12 +8,14 @@ import { json, type ApiResult } from './result';
 import { sql, LAC_NBA_TEAM_ID } from '@/src/lib/db';
 import { buildMeta, buildError } from '@/src/lib/api-utils';
 import { GAME_TYPE_SQL } from '@/src/lib/game-type';
+import { PLAYED_SQL } from '@/src/lib/minutes';
 
 export interface AllTimePlayer {
   player_id: string;
   display_name: string;
   position: string | null;
   nba_person_id: number | null;
+  /** Games he got into; 0 for the few who only ever sat on the bench (listed so their pages exist). */
   games: number;
   seasons: number;
   first_season: number;
@@ -37,7 +39,7 @@ export async function loadPlayersAllTime(): Promise<ApiResult> {
       WITH lac AS (
         SELECT team_id FROM teams WHERE nba_team_id = ${LAC_NBA_TEAM_ID}
       ), rows AS (
-        SELECT pb.player_id, g.season_id, pb.points, pb.rebounds, pb.assists
+        SELECT pb.player_id, g.season_id, pb.points, pb.rebounds, pb.assists, ${sql.unsafe(PLAYED_SQL)} AS played
         FROM game_player_box_scores pb
         JOIN games g ON g.game_id = pb.game_id
         WHERE pb.team_id = (SELECT team_id FROM lac)
@@ -46,14 +48,14 @@ export async function loadPlayersAllTime(): Promise<ApiResult> {
       ), agg AS (
         SELECT
           player_id,
-          COUNT(*)::int                     AS games,
-          COUNT(DISTINCT season_id)::int    AS seasons,
-          MIN(season_id)::int               AS first_season,
-          MAX(season_id)::int               AS last_season,
-          AVG(points)::float8               AS pts_avg,
-          AVG(rebounds)::float8             AS reb_avg,
-          AVG(assists)::float8              AS ast_avg,
-          COALESCE(SUM(points), 0)::int     AS pts_total
+          COUNT(*) FILTER (WHERE played)::int AS games,
+          COUNT(DISTINCT season_id) FILTER (WHERE played)::int AS seasons,
+          COALESCE(MIN(season_id) FILTER (WHERE played), MIN(season_id))::int AS first_season,
+          COALESCE(MAX(season_id) FILTER (WHERE played), MAX(season_id))::int AS last_season,
+          AVG(points) FILTER (WHERE played)::float8 AS pts_avg,
+          AVG(rebounds) FILTER (WHERE played)::float8 AS reb_avg,
+          AVG(assists) FILTER (WHERE played)::float8 AS ast_avg,
+          COALESCE(SUM(points), 0)::int AS pts_total
         FROM rows
         GROUP BY player_id
       )

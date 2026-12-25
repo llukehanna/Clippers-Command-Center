@@ -14,3 +14,12 @@ export const MINUTES_SECONDS_SQL = `(CASE
       split_part(pb.minutes, ':', 1)::numeric * 60
     + COALESCE(NULLIF(split_part(pb.minutes, ':', 2), '')::numeric, 0)
   ELSE 0 END)`;
+
+/**
+ * SQL predicate (alias `pb`): the player got into the game. Imported seasons
+ * (about 1996 to 2020) also have a row for each player who sat out, with no
+ * minutes and no stats; counting those lowers every per-game average.
+ */
+export const PLAYED_SQL = `(${MINUTES_SECONDS_SQL} > 0
+  OR COALESCE(pb.points, 0) + COALESCE(pb.rebounds, 0) + COALESCE(pb.assists, 0) + COALESCE(pb.steals, 0)
+   + COALESCE(pb.blocks, 0) + COALESCE(pb.turnovers, 0) + COALESCE(pb.fg_attempted, 0) + COALESCE(pb.ft_attempted, 0) > 0)`;
